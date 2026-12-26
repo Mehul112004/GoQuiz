@@ -17,7 +17,58 @@ function answer(q: Question, s: string) {
   if (/^[1-4]$/.test(key) && !q.options.includes(key)) return +key - 1;
   return key ? q.options.findIndex((o) => o.toUpperCase() === key) : -1;
 }
+// AhaSlides includes instructions, a header and 100 numbered question slots.
+// Bound the sheet read separately from the number of populated questions.
+const maxSheetRows = 120;
+
+function ahaSlides(rows: string[][]) {
+  const headers = rows.slice(0, 10).map((row) =>
+    row.map((cell) =>
+      cell
+        .split(/\s+[-–—]\s+/)[0]
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, ""),
+    ),
+  );
+  const start = headers.findIndex((row) =>
+    ["question", "answer1", "answer2", "correctanswers"].every((name) =>
+      row.includes(name),
+    ),
+  );
+  if (start < 0) return;
+  const header = headers[start];
+  const text = header.indexOf("question");
+  const key = header.indexOf("correctanswers");
+  const seconds = header.indexOf("timelimitsec");
+  const columns = Array.from({ length: 8 }, (_, i) =>
+    header.indexOf("answer" + (i + 1)),
+  );
+  const items: Question[] = [];
+  for (const row of rows.slice(start + 1)) {
+    const filled = columns
+      .map((col, i) => ({ number: String(i + 1), value: row[col] }))
+      .filter((option) => option.value);
+    if (!row[text] && !filled.length && !row[key]) continue;
+    const label = "Question " + (items.length + 1);
+    if (filled.length > letters.length)
+      throw Error(label + " has too many choices. Keep up to four answers.");
+    if (row[key]?.includes(","))
+      throw Error(label + " has multiple correct answers. Choose just one.");
+
+    // The key is the original Answer column number, even for numeric choices.
+    const q = blank();
+    q.text = row[text] || "";
+    q.options = filled.map((option) => option.value);
+    while (q.options.length < 2) q.options.push("");
+    q.key = filled.findIndex((option) => option.number === row[key]);
+    if (row[seconds]) q.seconds = Number(row[seconds]);
+    items.push(q);
+  }
+  return check(items);
+}
 export function table(rows: string[][]) {
+  const slides = ahaSlides(rows);
+  if (slides) return slides;
   const titles =
     rows.shift()?.map((x) => x.toLowerCase().replace(/[^a-z0-9]/g, "")) || [];
   const find = (...keys: string[]) => titles.findIndex((t) => keys.includes(t));
@@ -170,7 +221,7 @@ export async function parse(name: string, bytes: Uint8Array) {
   const book = XLSX.read(csv ? new TextDecoder().decode(bytes) : bytes, {
     type: csv ? "string" : "array",
     raw: true,
-    sheetRows: maxQuestions + 2,
+    sheetRows: maxSheetRows + 1,
     sheets: 0,
   });
   const sheet = book.Sheets[book.SheetNames[0]];
@@ -181,10 +232,12 @@ export async function parse(name: string, bytes: Uint8Array) {
   )
     throw Error("Use a small table in the first sheet.");
   if (
-    sheet["!fullref"] &&
-    XLSX.utils.decode_range(sheet["!fullref"]).e.r > maxQuestions
+    XLSX.utils.decode_range(sheet["!fullref"] || sheet["!ref"]).e.r >=
+    maxSheetRows
   )
-    throw Error("Please use a sheet of up to 60 questions.");
+    throw Error(
+      "Use up to 60 questions and remove extra rows below the template.",
+    );
   if (Object.values(sheet).some((c) => c?.f))
     throw Error("Replace formulas with plain values before importing.");
   const rows = XLSX.utils.sheet_to_json<string[]>(sheet, {

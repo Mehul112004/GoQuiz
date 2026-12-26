@@ -85,6 +85,7 @@ For future updates, run the tests and `npm run deploy` again from the same folde
 - Add a title. Type questions and mark the correct answer with its radio button. Each question has two to four choices, an optional explanation and a timer of 5 to 300 seconds. Consider 30 to 60 seconds for a group that needs more reading time.
 - Alternatively, choose **Import questions**. The app reads a file under 5 MB locally. A quiz can have up to 60 questions. Review the answers and fix incomplete items before opening the lobby.
 - For Excel or CSV, use [the example CSV](public/example.csv) or [the sample workbook](tests/fixtures/quiz.xlsx). Use the first sheet, no formulas, one question per row. Use A, B, C or D for Correct. Leave C and D empty for a two-answer question.
+- You can also upload an AhaSlides Excel template with its instructions and unused numbered rows intact. Fill in two to four choices per question. Enter one answer column number in **Correct answer(s)** and set **Time limit (sec)**. GoQuiz uses its own scoring rules for all questions.
 - For Word, use [the sample DOCX](tests/fixtures/quiz.docx). Use plain numbered paragraphs, one option per line and a marked answer. Legacy Word 97–2003 DOC support is intended for ordinary text. If the document is protected or contains elaborate formatting, save a plain DOCX or use the spreadsheet template.
 
 ```text

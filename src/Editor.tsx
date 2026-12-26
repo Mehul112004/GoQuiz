@@ -233,6 +233,11 @@ export default function Editor() {
             <a href="/example.csv" download>
               Download a spreadsheet template
             </a>
+            <p>
+              You can also upload the AhaSlides Excel template. Use two to four
+              choices and enter the number of the correct answer. You can leave
+              unused rows in place.
+            </p>
             <p>In Word use a separate line for each option. For example</p>
             <pre>
               1. Which planet is known as the Red Planet?{"\n"}A) Venus{"\n"}B)
