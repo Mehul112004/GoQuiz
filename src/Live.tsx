@@ -538,7 +538,8 @@ function Room({ ticket: t }: { ticket: Ticket }) {
             <div className="answers">
               {q.options.map((opt, i) => {
                 const picked = (answering ? selected : v.choice) === i,
-                  correct = reveal && v.key === i;
+                  correct = reveal && v.key === i,
+                  wrong = reveal && picked && !correct;
                 const content = (
                   <>
                     <span className="letter">{letters[i]}</span>
@@ -547,6 +548,7 @@ function Room({ ticket: t }: { ticket: Ticket }) {
                       {picked && v.choice != null && <small>Your answer</small>}
                     </span>
                     {(correct || (picked && !reveal)) && <Check />}
+                    {wrong && <X />}
                     {reveal && (
                       <b className="votes">
                         {v.counts![i]} {v.counts![i] === 1 ? "vote" : "votes"}
@@ -555,10 +557,10 @@ function Room({ ticket: t }: { ticket: Ticket }) {
                   </>
                 );
                 const style =
-                  "answer a" +
-                  i +
+                  "answer" +
                   (picked ? " picked" : "") +
-                  (correct ? " correct" : "");
+                  (correct ? " correct" : "") +
+                  (wrong ? " wrong" : "");
                 return host || reveal ? (
                   <div className={style} key={i}>
                     {content}

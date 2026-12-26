@@ -586,6 +586,7 @@ input[type="radio"] {
   padding: 0.95rem;
   border-radius: 16px;
   border: 2px solid var(--ink);
+  background: white;
   font-size: 1.13rem;
   line-height: 1.3;
   font-weight: 800;
@@ -602,18 +603,6 @@ input[type="radio"] {
 .answer:hover:enabled {
   box-shadow: 0 3px 0 var(--ink);
 }
-.a0 {
-  background: #ffe1d5;
-}
-.a1 {
-  background: #d9ebff;
-}
-.a2 {
-  background: #ffe9a1;
-}
-.a3 {
-  background: #e7dfff;
-}
 .letter {
   display: grid;
   place-items: center;
@@ -624,13 +613,26 @@ input[type="radio"] {
   flex: none;
   color: white;
 }
-.picked {
-  box-shadow: inset 0 0 0 3px var(--ink);
+.answer.picked,
+.answer[aria-pressed="true"],
+.answer[aria-pressed="true"]:hover:enabled {
+  background: var(--pale);
+  border-color: var(--green);
+  box-shadow: inset 0 0 0 3px var(--green);
 }
-.correct {
+.answer.correct {
   background: #c7f4db;
   color: #003e31;
   border-color: #006451;
+}
+.answer.picked.correct {
+  box-shadow: inset 0 0 0 3px #006451;
+}
+.answer.wrong {
+  background: #fff0e8;
+  color: #892a1e;
+  border-color: #c96a53;
+  box-shadow: inset 0 0 0 3px #c96a53;
 }
 .votes {
   margin-left: auto;
@@ -942,11 +944,6 @@ tr:last-child td {
 }
 .live button {
   scroll-margin-block: 5rem;
-}
-.answer[aria-pressed="true"]:enabled {
-  box-shadow: inset 0 0 0 3px var(--green);
-  border-color: var(--green);
-  background: var(--pale);
 }
 @media (max-width: 700px) {
   .hostBar {
