@@ -9,6 +9,7 @@ import {
   Check,
 } from "lucide-react";
 import Editor from "./Editor";
+import EmojiPicker from "./EmojiPicker";
 import { Live } from "./Live";
 import {
   go,
@@ -25,6 +26,7 @@ import "./style.css";
 function Home({ code }: { code?: string }) {
   const [pin, enter] = useState(""),
     [name, setName] = useState(""),
+    [emoji, setEmoji] = useState(""),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
   const [title, setTitle] = useState("");
@@ -47,7 +49,7 @@ function Home({ code }: { code?: string }) {
         await request("/" + pin);
         go("join/" + pin);
       } else {
-        const data = await request("/" + code + "/join", { name });
+        const data = await request("/" + code + "/join", { name, emoji });
         openRoom({ ...data, code, title, host: false });
       }
     } catch (e) {
@@ -57,7 +59,7 @@ function Home({ code }: { code?: string }) {
     }
   }
   return (
-    <main className="home">
+    <main className={code ? "home joining" : "home"}>
       <div className="landing">
         <img className="hero" src="/celebrate.svg" alt="" />
         <div className="entry">
@@ -83,17 +85,29 @@ function Home({ code }: { code?: string }) {
             className="column"
           >
             {code ? (
-              <label>
-                Your name
-                <input
-                  autoComplete="nickname"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="First name or nickname"
-                  maxLength={32}
-                  required
-                />
-              </label>
+              <>
+                <EmojiPicker value={emoji} onChange={setEmoji} />
+                <div>
+                  <label htmlFor="player-name">Your name</label>
+                  <div className="playerName">
+                    {emoji && <span aria-hidden="true">{emoji}</span>}
+                    <input
+                      id="player-name"
+                      aria-describedby="phone-hint"
+                      autoComplete="off"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="First name or nickname"
+                      maxLength={64}
+                      required
+                    />
+                  </div>
+                  <p id="phone-hint">
+                    Please add your phone number after your name, like{" "}
+                    <b>Asha 9876543210</b>.
+                  </p>
+                </div>
+              </>
             ) : (
               <label>
                 Enter the 6-digit room code
@@ -214,8 +228,9 @@ function App() {
         </p>
         <p>
           Pick an answer and press Submit answer before time runs out. You can
-          change your choice until you submit. Each correct answer earns 900
-          points plus up to 100 for speed. Wrong answers earn zero.
+          change your choice until you submit. The host sets the points for a
+          correct answer. If there’s a speed bonus, submitting sooner earns
+          more points. Wrong or missed answers earn zero.
         </p>
         <h3>Hosting a quiz</h3>
         <p>

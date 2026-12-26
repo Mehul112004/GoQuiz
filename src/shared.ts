@@ -7,6 +7,8 @@ export type Question = {
 };
 export type QuizSettings = {
   showRankings: boolean;
+  minPoints: number;
+  maxPoints: number;
 };
 export type Quiz = {
   title: string;
@@ -16,6 +18,7 @@ export type Quiz = {
 export type Phase = "lobby" | "question" | "reveal" | "board" | "final";
 export type Standing = {
   name: string;
+  phone?: string;
   score: number;
   rank: number;
   correct: number;
@@ -51,15 +54,45 @@ export type View = {
   quizTotal?: number;
   correct?: number;
   results?: number[];
+  correctAnswers?: boolean[];
 };
 export const lifetime = 48 * 60 * 60 * 1000;
 export const letters = "ABCD";
 export const maxQuestions = 60;
-export const blank = (): Question => ({
+
+// Keep phone numbers out of public display names and leaderboard payloads.
+export function playerDetails(raw: unknown, emoji: unknown = "") {
+  const input =
+    typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().normalize() : "";
+  const suffix = input.match(/\+?\s*\(?\p{Nd}[\p{Nd} ().-]*$/u)?.[0] ?? "";
+  const digits = suffix.replace(/[^\p{Nd}]/gu, "");
+  const phone =
+    digits.length >= 7 ? (suffix.includes("+") ? "+" : "") + digits : undefined;
+  const name = phone
+    ? input.slice(0, -suffix.length).replace(/[\s,.:–—-]+$/, "")
+    : input;
+  if (digits.length > 15 || (name.match(/\p{Nd}/gu)?.length ?? 0) >= 5)
+    return {
+      error: "Put one phone number after your name, or leave the number out.",
+    };
+  if (
+    !name ||
+    name.length > 32 ||
+    /[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(name)
+  )
+    return { error: "Enter a name of up to 32 characters." };
+  if (
+    typeof emoji !== "string" ||
+    (emoji && !/^\p{Extended_Pictographic}$/u.test(emoji))
+  )
+    return { error: "Choose an emoji from the list or leave it out." };
+  return { name: emoji ? emoji + " " + name : name, phone };
+}
+export const blank = (seconds = 20): Question => ({
   text: "",
   options: ["", "", "", ""],
   key: -1,
-  seconds: 20,
+  seconds,
   note: "",
 });
 export function issue(q: Question) {
@@ -85,6 +118,19 @@ export function issue(q: Question) {
     return "Keep the explanation under 500 characters.";
   return "";
 }
+export const defaultPoints = { minPoints: 900, maxPoints: 1000 };
+export function scoringIssue(settings?: Quiz["settings"]) {
+  const { minPoints, maxPoints } = { ...defaultPoints, ...settings };
+  if (!Number.isSafeInteger(minPoints) || minPoints < 0)
+    return "Enter a whole number of zero or more for minimum points.";
+  if (!Number.isSafeInteger(maxPoints) || maxPoints < 1)
+    return "Enter a whole number of at least 1 for maximum points.";
+  if (!Number.isSafeInteger(maxPoints * maxQuestions))
+    return "Choose a smaller maximum so the quiz total can be counted accurately.";
+  if (minPoints > maxPoints)
+    return "Minimum points cannot be higher than maximum points.";
+  return "";
+}
 export function valid(q: Quiz) {
   const s = q?.settings;
   return (
@@ -95,6 +141,7 @@ export function valid(q: Quiz) {
       (typeof s === "object" &&
         s !== null &&
         !Array.isArray(s) &&
+        !scoringIssue(s) &&
         (s.showRankings === undefined ||
           typeof s.showRankings === "boolean"))) &&
     Array.isArray(q.questions) &&
@@ -103,8 +150,12 @@ export function valid(q: Quiz) {
     q.questions.every((x) => !issue(x))
   );
 }
-export function points(msLeft: number, seconds: number) {
-  return (
-    900 + Math.round(100 * Math.min(1, Math.max(0, msLeft / (seconds * 1000))))
-  );
+export function points(
+  msLeft: number,
+  seconds: number,
+  settings?: Quiz["settings"],
+) {
+  const { minPoints, maxPoints } = { ...defaultPoints, ...settings };
+  const remaining = Math.min(1, Math.max(0, msLeft / (seconds * 1000)));
+  return minPoints + Math.round((maxPoints - minPoints) * remaining);
 }

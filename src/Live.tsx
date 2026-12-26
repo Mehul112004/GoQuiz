@@ -38,6 +38,7 @@ function Timer({ end, offset }: { end: number; offset: number }) {
 }
 function FinishSummary({ v }: { v: View }) {
   const results = v.results ?? [];
+  const hits = v.correctAnswers ?? results.map((points) => points > 0);
   const played = results.length
     ? results.filter((r) => r >= 0).length
     : v.total;
@@ -45,8 +46,8 @@ function FinishSummary({ v }: { v: View }) {
   const pct = played > 0 ? Math.round((correct / played) * 100) : 0;
   let bestStreak = 0;
   let streak = 0;
-  for (const r of results) {
-    if (r > 0) {
+  for (const [i, r] of results.entries()) {
+    if (hits[i]) {
       streak++;
       if (streak > bestStreak) bestStreak = streak;
     } else if (r === 0) {
@@ -126,10 +127,10 @@ function FinishSummary({ v }: { v: View }) {
               <span
                 key={i}
                 className={
-                  "qPill " + (pts > 0 ? "hit" : pts === 0 ? "miss" : "late")
+                  "qPill " + (hits[i] ? "hit" : pts === 0 ? "miss" : "late")
                 }
               >
-                <b>Q{i + 1}</b> {pts > 0 ? "+" + pts : pts === 0 ? "0" : "—"}
+                <b>Q{i + 1}</b> {hits[i] ? "+" + pts : pts === 0 ? "0" : "—"}
               </span>
             ))}
           </div>
@@ -802,6 +803,7 @@ function Room({ ticket: t }: { ticket: Ticket }) {
                   [
                     "Rank",
                     "Name",
+                    "Phone",
                     "Score",
                     "Correct",
                     ...Array.from(
@@ -812,6 +814,7 @@ function Room({ ticket: t }: { ticket: Ticket }) {
                   ...v.board!.map((p) => [
                     p.rank,
                     p.name,
+                    p.phone ?? "",
                     p.score,
                     p.correct,
                     ...Array.from(

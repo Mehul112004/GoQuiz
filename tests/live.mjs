@@ -13,8 +13,10 @@ const post = async (path, data, ok = true) => {
   assert.equal(r.ok, ok, j.error);
   return j;
 };
+const settings = { minPoints: 100, maxPoints: 500 };
 const { code, token, expires } = await post("", {
   title: "Local check",
+  settings,
   questions: Array.from({ length: rounds }, (_, i) => ({
     text: "Question " + (i + 1),
     options: ["Right", "Wrong"],
@@ -67,13 +69,23 @@ try {
       ...(await Promise.all(
         Array.from({ length: Math.min(10, count - i) }, async (_, k) =>
           connect(
-            (await post(path + "/join", { name: "Guest " + (i + k) })).token,
+            (
+              await post(
+                path + "/join",
+                i + k === 0
+                  ? { name: "Asha 9876543210", emoji: "🌻" }
+                  : { name: "Guest " + (i + k) },
+              )
+            ).token,
           ),
         ),
       )),
     );
   await host.until((v) => v.count === count);
-  await post(path + "/join", { name: "Guest 0" }, false);
+  assert(host.v.roster.includes("🌻 Asha"));
+  assert(!JSON.stringify(host.v).includes("9876543210"));
+  assert.equal(players[0].v.name, "🌻 Asha");
+  await post(path + "/join", { name: "Asha", emoji: "🌻" }, false);
   if (count === 100) await post(path + "/join", { name: "Extra" }, false);
   console.log("Lobby passed with", count, "players");
   players[0].send("next");
@@ -123,6 +135,10 @@ try {
         (v) => v.phase === "final" && v.leaderboardHidden,
       );
       assert.equal(completed.board.length, count);
+      assert.equal(
+        completed.board.find((p) => p.name === "🌻 Asha").phone,
+        "9876543210",
+      );
       await Promise.all(
         players.map((p) =>
           p.until((v) => v.phase === "final" && v.leaderboardHidden),
@@ -131,7 +147,12 @@ try {
       assert(players.every((p) => !p.v.board));
       assert.equal(players[0].v.correct, rounds);
       assert.equal(players[0].v.results.length, rounds);
-      assert(players[0].v.results.every((pts) => pts >= 900));
+      assert(
+        players[0].v.results.every(
+          (pts) => pts >= settings.minPoints && pts <= settings.maxPoints,
+        ),
+      );
+      assert(players[0].v.correctAnswers.every(Boolean));
       players[0].send("showBoard");
       players[0].ws.close();
       players[0] = await connect(players[0].token);
@@ -145,9 +166,11 @@ try {
         v.phase === (n + 1 === rounds ? "final" : "board"),
     );
     assert.equal(state.board.length, count);
+    const publicView = await players[0].until((v) => v.board && v.index === n);
+    assert(!JSON.stringify(publicView).includes("9876543210"));
     assert(
-      state.board[0].score >= 900 * (n + 1) &&
-        state.board[0].score <= 1000 * (n + 1),
+      state.board[0].score >= settings.minPoints * (n + 1) &&
+        state.board[0].score <= settings.maxPoints * (n + 1),
     );
     assert.equal(state.board.at(-1).score, 0);
     console.log("Round", n + 1, "passed", Date.now() - start, "ms");
@@ -176,7 +199,9 @@ try {
       p.until((v) => v.showRankings && v.board.length === count),
     ),
   );
-  assert(players.every((p) => !p.v.board.some((row) => row.results)));
+  assert(
+    players.every((p) => !p.v.board.some((row) => row.results || row.phone)),
+  );
   assert(players[0].v.board[0].rank === 1 && players[0].v.board[0].score > 0);
   host.send("settings", { showRankings: false });
   await Promise.all(
@@ -190,7 +215,7 @@ try {
   host.send("lock", { locked: true });
   await host.until((v) => v.locked);
   await post(path + "/join", { name: "Locked" }, false);
-  host.send("remove", { name: "Guest 0" });
+  host.send("remove", { name: "🌻 Asha" });
   await host.until((v) => v.count === count - 1);
   if (count > 1) {
     host.send("next");

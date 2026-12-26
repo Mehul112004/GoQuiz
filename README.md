@@ -19,7 +19,7 @@ Dependencies are already installed. For a fresh checkout, install Node 26 and ru
 
 1. Leave Terminal running. Open [GoQuiz on this Mac](http://127.0.0.1:8787) or the address printed by Wrangler.
 2. Select **Host a quiz**, **Add practice quiz**, then **Open lobby**. Use **New quiz** first only if you want to clear a previous draft.
-3. Open the same homepage in a separate private browser window. Enter the six digits, select **Continue**, type a nickname and select **Join quiz**.
+3. Open the same homepage in a separate private browser window. Enter the six digits, select **Continue**, type a nickname and select **Join quiz**. Players can pick an emoji above the name field and optionally type a phone number after their name.
 4. Back in the host window, select **Start quiz**. Select **Share quiz link** in the host bar to see the join link and QR code. This button stays visible throughout the game. In the player window, pick an answer, change it, then press **Submit answer**. Refresh the player page to verify that the submitted answer is saved. Only submitted answers count, and speed points use the submission time.
 5. Let the timer expire or choose **Close & reveal** on the host. Choose **Next question** to continue directly, or **Show leaderboard** to share the rankings first. Try **Large text** or **Aa** on mobile.
 6. On the last reveal, **Finish quiz** shows each player only their own score and number correct. Choose **Show leaderboard** if you want to publish the podium and rankings. You can still **Download results** privately before **Play again**. A rematch clears scores in the same room. Use the GoQuiz logo to return home, then **Return to a recent room** to recover a session from the same browser.
@@ -82,10 +82,12 @@ For future updates, run the tests and `npm run deploy` again from the same folde
 
 ## 5. Prepare questions
 
-- Add a title. Type questions and mark the correct answer with its radio button. Each question has two to four choices, an optional explanation and a timer of 5 to 300 seconds. Consider 30 to 60 seconds for a group that needs more reading time.
+- Add a title and set **Seconds per question** (5 to 300, default 20). This timer applies to all questions, including new ones and imports. It overrides file timers. Older drafts start with the first question’s timer. Consider 30 to 60 seconds for a group that needs more reading time.
+- Set **Minimum points** and **Maximum points** for each correct answer. The default range is 900 to 1,000. The server awards the minimum plus the fraction of the difference corresponding to the time left when it receives the submission, rounded to the nearest whole point. Halfway through the default timer, a correct answer earns 950 points. Set equal values to turn off the speed bonus. Wrong and missed answers earn zero.
+- Type questions and mark the correct answer with its radio button. Each question has two to four choices and an optional explanation.
 - Alternatively, choose **Import questions**. The app reads a file under 5 MB locally. A quiz can have up to 60 questions. Review the answers and fix incomplete items before opening the lobby.
 - For Excel or CSV, use [the example CSV](public/example.csv) or [the sample workbook](tests/fixtures/quiz.xlsx). Use the first sheet, no formulas, one question per row. Use A, B, C or D for Correct. Leave C and D empty for a two-answer question.
-- You can also upload an AhaSlides Excel template with its instructions and unused numbered rows intact. Fill in two to four choices per question. Enter one answer column number in **Correct answer(s)** and set **Time limit (sec)**. GoQuiz uses its own scoring rules for all questions.
+- You can also upload an AhaSlides Excel template with its instructions and unused numbered rows intact. Fill in two to four choices per question. Enter one answer column number in **Correct answer(s)**. GoQuiz uses the quiz timer and point settings for all questions.
 - For Word, use [the sample DOCX](tests/fixtures/quiz.docx). Use plain numbered paragraphs, one option per line and a marked answer. Legacy Word 97–2003 DOC support is intended for ordinary text. If the document is protected or contains elaborate formatting, save a plain DOCX or use the spreadsheet template.
 
 ```text
@@ -99,6 +101,8 @@ Seconds: 30
 ```
 
 ## 6. Costs, access and retention
+
+The lobby and leaderboards show names and selected emojis. Phone numbers entered after names are kept separately and included in the host’s **Download results** CSV. Keep that file private. Downloaded copies remain on your device after the room expires.
 
 At 60 players and 20 questions, a full quiz generates 1,200 answers. Two to three such games a week are a reasonable target for the current free plan. Usage is shared with other apps on the account. Check **Workers & Pages** in the Cloudflare dashboard after the rehearsal. Stay on Workers Free. Exceeding limits can interrupt a game. Cloudflare can change its quotas. [Workers limits and pricing](https://developers.cloudflare.com/workers/platform/pricing/) · [Durable Objects quotas](https://developers.cloudflare.com/durable-objects/platform/pricing/)
 

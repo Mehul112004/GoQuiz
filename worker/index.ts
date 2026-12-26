@@ -3,6 +3,7 @@ import {
   valid,
   lifetime,
   points,
+  playerDetails,
   type Quiz,
   type Phase,
   type View,
@@ -11,6 +12,7 @@ import {
 type Env = { ROOMS: DurableObjectNamespace<QuizRoom> };
 type Player = {
   name: string;
+  phone?: string;
   score: number;
   from: number;
   choices: number[];
@@ -89,7 +91,8 @@ export default {
         }
         return fail("Please try creating the room again.", 503);
       }
-      if (action === "join") return room(env, code).join(data?.name);
+      if (action === "join")
+        return room(env, code).join(data?.name, data?.emoji);
     }
     if (code && req.method === "GET" && (!action || action === "live"))
       return room(env, code).fetch(req);
@@ -122,28 +125,22 @@ export class QuizRoom extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(expires);
     return { token: host, expires };
   }
-  join(raw: unknown) {
+  join(raw: unknown, emoji?: unknown) {
     const g = this.active();
     if (!g) return expired();
     if (g.phase === "final") return fail("This quiz is finished.");
     if (g.locked) return fail("The room is locked. Ask the host to unlock it.");
     if (list(g).length >= 100)
       return fail("This room is full. It holds 100 players.");
-    const name =
-      typeof raw === "string"
-        ? raw.replace(/\s+/g, " ").trim().normalize()
-        : "";
-    if (
-      !name ||
-      name.length > 32 ||
-      /[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(name)
-    )
-      return fail("Enter a name of up to 32 characters.");
+    const details = playerDetails(raw, emoji);
+    if ("error" in details) return fail(details.error!);
+    const { name, phone } = details;
     if (list(g).some((p) => p.name.toLowerCase() === name.toLowerCase()))
       return fail("That name is taken. Try adding an initial.");
     const token = crypto.randomUUID();
     g.players[token] = {
       name,
+      phone,
       from: g.index + 1,
       score: 0,
       choices: [],
@@ -185,6 +182,13 @@ export class QuizRoom extends DurableObject<Env> {
       headers: { "Sec-WebSocket-Protocol": "goquiz" },
     });
   }
+  // A correct answer can round to zero when the host sets a zero minimum.
+  correctAnswers(p: Player, count: number) {
+    return Array.from(
+      { length: count },
+      (_, i) => p.choices[i] === this.quiz!.questions[i].key,
+    );
+  }
   standings(details = false): Standing[] {
     const g = this.game!,
       count = g.covered ?? this.quiz!.questions.length;
@@ -194,9 +198,10 @@ export class QuizRoom extends DurableObject<Env> {
       const slice = p.gains.slice(0, count);
       return {
         name: p.name,
+        phone: details ? p.phone : undefined,
         score: p.score,
         rank,
-        correct: slice.filter((v) => v > 0).length,
+        correct: this.correctAnswers(p, count).filter(Boolean).length,
         change: p.previous ? p.previous - rank : 0,
         results: details
           ? Array.from({ length: count }, (_, i) => slice[i] ?? 0)
@@ -255,7 +260,8 @@ export class QuizRoom extends DurableObject<Env> {
       v.leaderboardHidden = !!g.leaderboardHidden;
       if (p) {
         const slice = p.gains.slice(0, covered);
-        v.correct = slice.filter((value) => value > 0).length;
+        v.correctAnswers = this.correctAnswers(p, covered);
+        v.correct = v.correctAnswers.filter(Boolean).length;
         v.results = Array.from({ length: covered }, (_, i) =>
           i < p.from ? -1 : (slice[i] ?? 0),
         );
@@ -335,7 +341,8 @@ export class QuizRoom extends DurableObject<Env> {
     const id: string = ws.deserializeAttachment(),
       p = g.players[id];
     if (id !== g.host && !p) return;
-    if (g.phase === "question" && Date.now() >= g.end) {
+    const receivedAt = Date.now();
+    if (g.phase === "question" && receivedAt >= g.end) {
       await this.transition("reveal");
       return;
     }
@@ -357,7 +364,9 @@ export class QuizRoom extends DurableObject<Env> {
       ) {
         p.choices[n] = m.choice;
         p.gains[n] =
-          q.key === m.choice ? points(g.end - Date.now(), q.seconds) : 0;
+          q.key === m.choice
+            ? points(g.end - receivedAt, q.seconds, this.quiz!.settings)
+            : 0;
         p.score += p.gains[n];
         this.save();
         this.sendTo(g.host);

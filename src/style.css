@@ -308,6 +308,97 @@ dialog {
 .entry form {
   gap: 1rem;
 }
+.joining .entry {
+  min-width: 0;
+}
+.joining .landing {
+  padding-block: 0.5rem 1.5rem;
+}
+.joining .entry h1 {
+  margin-bottom: 0.35rem;
+}
+.joining .entry h1 + p {
+  text-align: center;
+}
+.emojiPicker,
+.emojiStrip {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.emojiPicker {
+  margin-top: 0.25rem;
+  gap: 0.15rem;
+}
+.emojiPicker .icon {
+  color: var(--green);
+}
+.emojiStrip {
+  flex: 1;
+  container-type: inline-size;
+  gap: 0.35rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  padding-block: 0.25rem;
+}
+.emojiStrip button {
+  --visible: 2;
+  scroll-snap-align: start;
+  flex: none;
+  width: calc((100% + 0.35rem) / var(--visible) - 0.35rem);
+  min-height: max(52px, 2.65rem);
+  padding: 0;
+  font-size: 1.55rem;
+  border-color: var(--edge);
+}
+@container (min-width: 8.1rem) {
+  .emojiStrip button {
+    --visible: 3;
+  }
+}
+@container (min-width: 11rem) {
+  .emojiStrip button {
+    --visible: 4;
+  }
+}
+@container (min-width: 14rem) {
+  .emojiStrip button {
+    --visible: 5;
+  }
+}
+.emojiStrip button[aria-pressed="true"] {
+  background: var(--pale);
+  border-color: var(--green);
+  box-shadow: inset 0 0 0 1px var(--green);
+}
+.emojiStrip button:focus-visible {
+  outline-offset: -4px;
+}
+.playerName {
+  position: relative;
+}
+.playerName span {
+  position: absolute;
+  left: 0.65rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 1.3rem;
+  pointer-events: none;
+}
+.playerName span + #player-name {
+  padding-left: 2.65rem;
+}
+#phone-hint {
+  font-size: 0.9rem;
+  color: #40566a;
+  margin-bottom: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .emojiStrip {
+    scroll-behavior: smooth;
+  }
+}
 input.pin {
   border-color: #546577;
   text-align: center;
@@ -446,8 +537,39 @@ input[type="radio"] {
   margin: 0;
   flex: 1;
 }
-input.seconds {
-  max-width: 6rem;
+.quizRules {
+  border-block: 1px solid var(--edge);
+  padding-block: 0.65rem;
+}
+.quizRules legend {
+  padding-right: 0.55rem;
+}
+.ruleFields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.ruleFields label {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 0.95rem;
+}
+.quizRules p {
+  margin: 0.6rem 0 0;
+}
+@media (max-width: 680px) {
+  .ruleFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ruleFields label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 380px) {
+  .ruleFields {
+    grid-template-columns: 1fr;
+  }
 }
 .error,
 .notice {
@@ -951,6 +1073,9 @@ tr:last-child td {
   }
   .hero {
     width: min(48%, 220px);
+  }
+  .joining .hero {
+    display: none;
   }
   .entry {
     width: 100%;

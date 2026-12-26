@@ -16,9 +16,12 @@ import {
 } from "lucide-react";
 import {
   blank,
+  defaultPoints,
   issue,
   letters,
   maxQuestions,
+  points,
+  scoringIssue,
   type Question,
   type Quiz,
 } from "./shared";
@@ -26,9 +29,18 @@ import { load, store, request, openRoom, download } from "./utils";
 const fresh = (): Quiz => ({
   title: "",
   questions: [blank()],
-  settings: { showRankings: false },
+  settings: { showRankings: false, ...defaultPoints },
 });
 const key = "goquiz:draft";
+function timed(questions: Question[], seconds: number) {
+  return questions.map((q) => ({ ...q, seconds }));
+}
+function loadDraft() {
+  const quiz = load<Quiz>(key) || fresh();
+  // Older drafts could have a different timer on every question.
+  const seconds = quiz.questions[0].seconds;
+  return { ...quiz, questions: timed(quiz.questions, seconds) };
+}
 function readFile(file: File): Promise<Question[]> {
   if (file.size > 5 * 1024 * 1024) throw Error("Choose a file under 5 MB.");
   const thread = new Worker(new URL("./import.worker.ts", import.meta.url), {
@@ -52,7 +64,7 @@ function readFile(file: File): Promise<Question[]> {
   });
 }
 export default function Editor() {
-  const [initial] = useState(() => load<Quiz>(key) || fresh());
+  const [initial] = useState(loadDraft);
   const [quiz, set] = useState(initial);
   const [editing, edit] = useState(0),
     [error, fail] = useState(""),
@@ -61,6 +73,22 @@ export default function Editor() {
     [saved, save] = useState(true);
   const file = useRef<HTMLInputElement>(null);
   const { questions: qs, title } = quiz;
+  const seconds = qs[0].seconds;
+  const { minPoints, maxPoints } = { ...defaultPoints, ...quiz.settings };
+  const invalidTimer =
+    !Number.isInteger(seconds) || seconds < 5 || seconds > 300;
+  const settingsError = invalidTimer
+    ? "Set a whole number of seconds from 5 to 300."
+    : scoringIssue(quiz.settings);
+  function changePoints(field: "minPoints" | "maxPoints", value: string) {
+    set({
+      ...quiz,
+      settings: {
+        ...quiz.settings,
+        [field]: value === "" ? -1 : Number(value),
+      },
+    });
+  }
   const bad = qs.filter(issue).length;
   useEffect(() => {
     if (quiz === initial) return;
@@ -98,7 +126,7 @@ export default function Editor() {
     fail("");
     say("Reading the file…");
     try {
-      const items = await readFile(f);
+      const items = timed(await readFile(f), seconds);
       const before = empty ? [] : qs;
       if (before.length + items.length > maxQuestions)
         throw Error("This quiz would exceed 60 questions. Try a smaller file.");
@@ -127,6 +155,18 @@ export default function Editor() {
     if (!title.trim()) {
       fail("Enter a quiz title first.");
       document.getElementById("title")?.focus();
+      return;
+    }
+    if (settingsError) {
+      document
+        .getElementById(
+          invalidTimer
+            ? "seconds"
+            : minPoints < 0 || !Number.isSafeInteger(minPoints)
+              ? "minPoints"
+              : "maxPoints",
+        )
+        ?.focus();
       return;
     }
     if (bad) {
@@ -189,6 +229,57 @@ export default function Editor() {
             onChange={(e) => set({ ...quiz, title: e.target.value })}
             placeholder="Friday trivia"
           />
+          <fieldset className="quizRules" aria-describedby="rules-hint">
+            <legend>For every question</legend>
+            <div className="ruleFields">
+              <label>
+                Seconds per question
+                <input
+                  id="seconds"
+                  type="number"
+                  inputMode="numeric"
+                  min={5}
+                  max={300}
+                  value={seconds || ""}
+                  onChange={(e) =>
+                    set({
+                      ...quiz,
+                      questions: timed(qs, Number(e.target.value)),
+                    })
+                  }
+                />
+              </label>
+              {(["minPoints", "maxPoints"] as const).map((field) => {
+                const isMin = field === "minPoints";
+                const value = isMin ? minPoints : maxPoints;
+                return (
+                  <label key={field}>
+                    {isMin ? "Minimum points" : "Maximum points"}
+                    <input
+                      id={field}
+                      type="number"
+                      inputMode="numeric"
+                      min={isMin ? 0 : 1}
+                      value={value === -1 ? "" : value}
+                      onChange={(e) => changePoints(field, e.target.value)}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+            {settingsError ? (
+              <p id="rules-hint" className="error" role="alert">
+                {settingsError}
+              </p>
+            ) : (
+              <p id="rules-hint" className="hint">
+                These settings also apply to imported questions.{" "}
+                {minPoints === maxPoints
+                  ? `Each correct answer earns ${maxPoints} points, regardless of speed.`
+                  : `Faster correct answers earn more. Halfway through the timer, a correct answer earns ${points(seconds * 500, seconds, quiz.settings)} points.`}
+              </p>
+            )}
+          </fieldset>
           <div className="row">
             <button onClick={() => file.current?.click()}>
               <Upload />
@@ -382,19 +473,6 @@ export default function Editor() {
                     )}
                   </fieldset>
                   <label>
-                    Seconds to answer
-                    <input
-                      type="number"
-                      min={5}
-                      max={300}
-                      className="seconds"
-                      value={q.seconds || ""}
-                      onChange={(e) =>
-                        change({ seconds: Number(e.target.value) })
-                      }
-                    />
-                  </label>
-                  <label>
                     Explanation (optional)
                     <input
                       value={q.note}
@@ -432,7 +510,7 @@ export default function Editor() {
                             ...quiz,
                             questions:
                               qs.length === 1
-                                ? [blank()]
+                                ? [blank(seconds)]
                                 : qs.filter((_, j) => j !== i),
                           });
                           edit(Math.max(0, i - 1));
@@ -452,7 +530,7 @@ export default function Editor() {
           <button
             disabled={qs.length >= maxQuestions}
             onClick={() => {
-              set({ ...quiz, questions: [...qs, blank()] });
+              set({ ...quiz, questions: [...qs, blank(seconds)] });
               focus(qs.length);
             }}
           >

@@ -3,7 +3,33 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as XLSX from "@e965/xlsx";
 import { parse, word, table } from "../src/import";
-import { issue, points, lifetime, valid } from "../src/shared";
+import { issue, points, lifetime, valid, playerDetails } from "../src/shared";
+test("A join can include an emoji and a private phone number", () => {
+  assert.deepEqual(playerDetails("  Asha   Rao  +91 98765-43210", "🌻"), {
+    name: "🌻 Asha Rao",
+    phone: "+919876543210",
+  });
+  assert.deepEqual(playerDetails("मीना 9876543210"), {
+    name: "मीना",
+    phone: "9876543210",
+  });
+  assert.equal(playerDetails("Guest 12").name, "Guest 12");
+  assert.equal(playerDetails("Maya", "😊").name, "😊 Maya");
+  assert.equal(
+    playerDetails("A".repeat(32) + " 9876543210", "🏆").name,
+    "🏆 " + "A".repeat(32),
+  );
+  for (const invalid of [
+    "",
+    "9876543210",
+    "9876543210 Asha",
+    "Asha 1234567890123456",
+    "Asha 9876543210 🌻",
+  ]) {
+    assert(playerDetails(invalid, "😊").error);
+  }
+  assert(playerDetails("Asha", "9876543210").error);
+});
 for (const ext of ["doc", "docx", "csv", "xlsx"])
   test("Import " + ext, async () => {
     const bytes = readFileSync(
@@ -34,6 +60,34 @@ test("Scores and room expiry", () => {
   assert.equal(points(10000, 20), 950);
   assert.equal(points(1, 20), 900);
   assert.equal(lifetime, 172800000);
+});
+test("Speed bonus uses the quiz range and the fraction of time remaining", () => {
+  const settings = { minPoints: 100, maxPoints: 500 };
+  assert.equal(points(31000, 30, settings), 500);
+  assert.equal(points(22500, 30, settings), 400);
+  assert.equal(points(15000, 30, settings), 300);
+  assert.equal(points(15000, 60, settings), 200);
+  assert.equal(points(1, 30, settings), 100);
+  assert.equal(points(1, 30, { minPoints: 0, maxPoints: 1 }), 0);
+  for (const ms of [1, 5000, 10000]) {
+    assert.equal(points(ms, 10, { minPoints: 25, maxPoints: 25 }), 25);
+  }
+});
+test("Quiz validation checks point ranges before opening a room", () => {
+  const questions = word("Question 1. Ready?\nA) Yes\nB) No\nAnswer: A");
+  const quiz = { title: "Scores", questions };
+  assert(valid({ ...quiz, settings: { minPoints: 0, maxPoints: 50 } }));
+  assert(valid({ ...quiz, settings: { minPoints: 10, maxPoints: 10 } }));
+  for (const [minPoints, maxPoints] of [
+    [-1, 10],
+    [20, 10],
+    [1.2, 10],
+    [0, 0],
+    [10, 15.5],
+    [0, Number.MAX_SAFE_INTEGER],
+  ]) {
+    assert(!valid({ ...quiz, settings: { minPoints, maxPoints } }));
+  }
 });
 test("Unicode CSV and two-option numeric answers", async () => {
   const [q] = await parse(
