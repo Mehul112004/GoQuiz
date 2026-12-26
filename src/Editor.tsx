@@ -1,0 +1,439 @@
+import { useState, useEffect, useRef } from "react";
+import {
+  Upload,
+  Plus,
+  ArrowUp,
+  ArrowDown,
+  Trash2,
+  Download,
+  Play,
+  ArrowRight,
+  Copy,
+  X,
+  CheckCircle2,
+  ChevronDown,
+} from "lucide-react";
+import {
+  blank,
+  issue,
+  letters,
+  maxQuestions,
+  type Question,
+  type Quiz,
+} from "./shared";
+import { load, store, request, openRoom, download } from "./utils";
+const fresh = (): Quiz => ({ title: "", questions: [blank()] });
+const key = "goquiz:draft";
+function readFile(file: File): Promise<Question[]> {
+  if (file.size > 5 * 1024 * 1024) throw Error("Choose a file under 5 MB.");
+  const thread = new Worker(new URL("./import.worker.ts", import.meta.url), {
+    type: "module",
+  });
+  let timer: number;
+  return new Promise<Question[]>((resolve, reject) => {
+    timer = window.setTimeout(
+      () =>
+        reject(Error("This file took too long to read. Try a smaller file.")),
+      15000,
+    );
+    thread.onmessage = (e) =>
+      e.data.error ? reject(Error(e.data.error)) : resolve(e.data.items);
+    thread.onerror = () =>
+      reject(Error("Could not open the file. Try the CSV template."));
+    thread.postMessage(file);
+  }).finally(() => {
+    clearTimeout(timer);
+    thread.terminate();
+  });
+}
+export default function Editor() {
+  const [initial] = useState(() => load<Quiz>(key) || fresh());
+  const [quiz, set] = useState(initial);
+  const [editing, edit] = useState(0),
+    [error, fail] = useState(""),
+    [msg, say] = useState("");
+  const [busy, work] = useState(false),
+    [saved, save] = useState(true);
+  const file = useRef<HTMLInputElement>(null);
+  const { questions: qs, title } = quiz;
+  const bad = qs.filter(issue).length;
+  useEffect(() => {
+    if (quiz === initial) return;
+    save(store(key, quiz));
+  }, [quiz, initial]);
+  const empty = qs.length === 1 && !qs[0].text && !qs[0].options.some(Boolean);
+  function change(part: Partial<Question>) {
+    set({
+      ...quiz,
+      questions: qs.map((q, i) => (i === editing ? { ...q, ...part } : q)),
+    });
+  }
+  function focus(i: number) {
+    edit(i);
+    requestAnimationFrame(() => {
+      const el = document.getElementById("edit" + i);
+      el?.scrollIntoView({ block: "start" });
+      el?.focus({ preventScroll: true });
+    });
+  }
+  function insert(q: Question) {
+    const items = [...qs];
+    items.splice(editing + 1, 0, q);
+    set({ ...quiz, questions: items });
+    focus(editing + 1);
+  }
+  function move(i: number, j: number) {
+    const items = [...qs];
+    [items[i], items[j]] = [items[j], items[i]];
+    set({ ...quiz, questions: items });
+    focus(j);
+  }
+  async function addFile(f: File) {
+    work(true);
+    fail("");
+    say("Reading the file…");
+    try {
+      const items = await readFile(f);
+      const before = empty ? [] : qs;
+      if (before.length + items.length > maxQuestions)
+        throw Error("This quiz would exceed 60 questions. Try a smaller file.");
+      set({
+        title: title || f.name.replace(/\.[^.]+$/, "").slice(0, 100),
+        questions: before.concat(items),
+      });
+      say(
+        "Imported " +
+          items.length +
+          " questions. Review each answer before starting.",
+      );
+      const i = items.findIndex(issue);
+      edit(i === -1 ? -1 : before.length + i);
+    } catch (e) {
+      say("");
+      fail((e as Error).message);
+    } finally {
+      work(false);
+    }
+  }
+  async function start() {
+    fail("");
+    say("");
+    if (!title.trim()) {
+      fail("Enter a quiz title first.");
+      document.getElementById("title")?.focus();
+      return;
+    }
+    if (bad) {
+      focus(qs.findIndex(issue));
+      fail("Please finish the highlighted questions.");
+      return;
+    }
+    work(true);
+    try {
+      const data = await request("", quiz);
+      openRoom({ ...data, host: true, title });
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      work(false);
+    }
+  }
+  function exportFile() {
+    download(title || "GoQuiz", [
+      ["Question", "A", "B", "C", "D", "Correct", "Seconds", "Explanation"],
+      ...qs.map((q) => [
+        q.text,
+        ...Array.from(letters, (_, i) => q.options[i] || ""),
+        letters[q.key] || "",
+        q.seconds,
+        q.note,
+      ]),
+    ]);
+  }
+  return (
+    <main className="page editor">
+      <div className="row spread">
+        <h1>Host a quiz</h1>
+        <button
+          className="plain"
+          onClick={() => {
+            if (confirm("Clear the current draft and start a new quiz?")) {
+              set(fresh());
+              edit(0);
+              fail("");
+              say("");
+            }
+          }}
+        >
+          New quiz
+        </button>
+      </div>
+      <p>
+        {saved
+          ? "Draft saved on this device for 48 hours."
+          : "Storage unavailable. Download a copy to keep your quiz."}
+      </p>
+      <fieldset disabled={busy}>
+        <div className="card column">
+          <label htmlFor="title">Quiz title</label>
+          <input
+            id="title"
+            value={title}
+            maxLength={100}
+            onChange={(e) => set({ ...quiz, title: e.target.value })}
+            placeholder="Friday trivia"
+          />
+          <div className="row">
+            <button onClick={() => file.current?.click()}>
+              <Upload />
+              Import questions
+            </button>
+            <button
+              className="plain"
+              onClick={async () => {
+                try {
+                  const r = await fetch("/example.csv");
+                  if (!r.ok) throw Error();
+                  await addFile(
+                    new File([await r.blob()], "Practice quiz.csv"),
+                  );
+                } catch {
+                  fail("Could not load the practice quiz.");
+                }
+              }}
+            >
+              <Play />
+              Add practice quiz
+            </button>
+            <input
+              ref={file}
+              hidden
+              type="file"
+              accept=".doc,.docx,.xlsx,.csv"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) addFile(f);
+                e.target.value = "";
+              }}
+            />
+          </div>
+          <details>
+            <summary>Word, CSV and Excel file formats</summary>
+            <p>
+              Import up to 60 questions from a DOC, DOCX, CSV or XLSX file under
+              5 MB. New questions go after your existing ones. Files are read on
+              this device.
+            </p>
+            <a href="/example.csv" download>
+              Download a spreadsheet template
+            </a>
+            <p>In Word use a separate line for each option. For example</p>
+            <pre>
+              1. Which planet is known as the Red Planet?{"\n"}A) Venus{"\n"}B)
+              Mars{"\n"}C) Earth{"\n"}Answer: B
+            </pre>
+          </details>
+          {msg && <p role="status">{msg}</p>}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="row spread section">
+          <h2>
+            {qs.length} question{qs.length === 1 ? "" : "s"}
+          </h2>
+          {bad > 0 && !empty && <strong>{bad} to finish</strong>}
+          {qs.length > 5 && !bad && (
+            <button className="primary" onClick={start}>
+              Open lobby <ArrowRight />
+            </button>
+          )}
+        </div>
+        {qs.map((q, i) => {
+          const problem = issue(q);
+          return (
+            <article className="card edit" key={i}>
+              <button
+                className="summary"
+                id={"edit" + i}
+                aria-expanded={editing === i}
+                onClick={() => edit(i === editing ? -1 : i)}
+              >
+                <span>
+                  {i + 1}.{" "}
+                  {editing === i ? "Edit question" : q.text || "New question"}
+                </span>
+                {problem ? (
+                  <span className="flag">Incomplete</span>
+                ) : (
+                  <CheckCircle2 aria-label="Ready" />
+                )}
+                <ChevronDown />
+              </button>
+              {editing === i && (
+                <div className="column">
+                  <label>
+                    Question
+                    <textarea
+                      value={q.text}
+                      rows={2}
+                      placeholder="Type your question"
+                      onChange={(e) => change({ text: e.target.value })}
+                    />
+                  </label>
+                  <fieldset className="column">
+                    <legend>Answers</legend>
+                    <p className="hint">
+                      Select the circle next to the correct answer.
+                    </p>
+                    {q.options.map((o, j) => (
+                      <div className="optionEdit" key={j}>
+                        <label className="radio">
+                          <input
+                            type="radio"
+                            name="answer"
+                            aria-label={"Mark " + letters[j] + " correct"}
+                            checked={q.key === j}
+                            onChange={() => change({ key: j })}
+                          />
+                          {letters[j]}
+                        </label>
+                        <input
+                          aria-label={"Answer " + letters[j]}
+                          placeholder={"Answer " + letters[j]}
+                          value={o}
+                          onChange={(e) =>
+                            change({
+                              options: q.options.map((v, n) =>
+                                n === j ? e.target.value : v,
+                              ),
+                            })
+                          }
+                        />
+                        {q.options.length > 2 && (
+                          <button
+                            className="icon"
+                            aria-label={"Remove answer " + letters[j]}
+                            onClick={() =>
+                              change({
+                                key:
+                                  q.key === j
+                                    ? -1
+                                    : q.key > j
+                                      ? q.key - 1
+                                      : q.key,
+                                options: q.options.filter((_, n) => n !== j),
+                              })
+                            }
+                          >
+                            <X />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {q.options.length < 4 && (
+                      <button
+                        className="plain"
+                        onClick={() => change({ options: [...q.options, ""] })}
+                      >
+                        <Plus />
+                        Add answer
+                      </button>
+                    )}
+                  </fieldset>
+                  <label>
+                    Seconds to answer
+                    <input
+                      type="number"
+                      min={5}
+                      max={300}
+                      className="seconds"
+                      value={q.seconds || ""}
+                      onChange={(e) =>
+                        change({ seconds: Number(e.target.value) })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Explanation (optional)
+                    <input
+                      value={q.note}
+                      onChange={(e) => change({ note: e.target.value })}
+                    />
+                  </label>
+                  {problem && !empty && <p className="error">{problem}</p>}
+                  <div className="row">
+                    <button
+                      disabled={i === 0}
+                      aria-label="Move question up"
+                      onClick={() => move(i, i - 1)}
+                    >
+                      <ArrowUp />
+                    </button>
+                    <button
+                      disabled={i === qs.length - 1}
+                      aria-label="Move question down"
+                      onClick={() => move(i, i + 1)}
+                    >
+                      <ArrowDown />
+                    </button>
+                    <button
+                      disabled={qs.length >= maxQuestions}
+                      onClick={() => insert(structuredClone(q))}
+                    >
+                      <Copy />
+                      Duplicate
+                    </button>
+                    <button
+                      className="plain danger"
+                      onClick={() => {
+                        if (confirm("Delete this question?")) {
+                          set({
+                            ...quiz,
+                            questions:
+                              qs.length === 1
+                                ? [blank()]
+                                : qs.filter((_, j) => j !== i),
+                          });
+                          edit(Math.max(0, i - 1));
+                        }
+                      }}
+                    >
+                      <Trash2 />
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              )}
+            </article>
+          );
+        })}
+        <div className="row section">
+          <button
+            disabled={qs.length >= maxQuestions}
+            onClick={() => {
+              set({ ...quiz, questions: [...qs, blank()] });
+              focus(qs.length);
+            }}
+          >
+            <Plus />
+            Add question
+          </button>
+          <button className="plain" onClick={exportFile}>
+            <Download />
+            Save CSV
+          </button>
+        </div>
+        <button className="primary wide" onClick={start}>
+          Open lobby <ArrowRight />
+        </button>
+        {error && <p className="error">{error}</p>}
+        <p className="hint">
+          Players can join in the lobby. You decide when to start.
+        </p>
+      </fieldset>
+    </main>
+  );
+}

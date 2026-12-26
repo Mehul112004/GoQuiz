@@ -1,0 +1,44 @@
+{
+  "name": "goquiz",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite build && wrangler dev --local",
+    "build": "tsc --noEmit && tsc -p worker && vite build",
+    "preview": "npm run dev",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:live": "node tests/live.mjs",
+    "check": "npm run build && wrangler deploy --dry-run",
+    "test:expiry": "node tests/expiry.mjs"
+  },
+  "dependencies": {
+    "@e965/xlsx": "^0.20.3",
+    "@fontsource-variable/nunito": "^6.0.0",
+    "cfb": "^1.2.2",
+    "lucide-react": "^1.96.0",
+    "mammoth": "^1.13.1",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261217.1",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "wrangler": "^4.177.0",
+    "ws": "^8.23.4"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

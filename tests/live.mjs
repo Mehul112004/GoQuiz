@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import WebSocket from "ws";
+const count = Number(process.argv[2] || 60);
+const rounds = Number(process.argv[3] || 20);
+const base = "http://127.0.0.1:8787/api/rooms";
+const post = async (path, data, ok = true) => {
+  const r = await fetch(base + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const j = await r.json();
+  assert.equal(r.ok, ok, j.error);
+  return j;
+};
+const { code, token, expires } = await post("", {
+  title: "Local check",
+  questions: Array.from({ length: rounds }, (_, i) => ({
+    text: "Question " + (i + 1),
+    options: ["Right", "Wrong"],
+    key: 0,
+    seconds: i ? 20 : 5,
+    note: "Explanation",
+  })),
+});
+assert(Math.abs(expires - Date.now() - 48 * 3600000) < 10000);
+const path = "/" + code;
+const sockets = [];
+async function connect(token) {
+  const ws = new WebSocket(base.replace("http", "ws") + path + "/live", [
+    "goquiz",
+    token,
+  ]);
+  sockets.push(ws);
+  let v;
+  ws.on("message", (data) => {
+    v = JSON.parse(data);
+  });
+  async function until(fn) {
+    const start = Date.now();
+    while (!v || !fn(v)) {
+      if (Date.now() - start > 15000)
+        throw Error("Timeout " + fn + " " + JSON.stringify(v)?.slice(0, 400));
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    return v;
+  }
+  await until(() => true);
+  return {
+    ws,
+    until,
+    token,
+    get v() {
+      return v;
+    },
+    send(type, more = {}) {
+      ws.send(JSON.stringify({ type, version: v.version, ...more }));
+    },
+  };
+}
+try {
+  const host = await connect(token);
+  assert.equal(host.v.phase, "lobby");
+  const players = [];
+  for (let i = 0; i < count; i += 10)
+    players.push(
+      ...(await Promise.all(
+        Array.from({ length: Math.min(10, count - i) }, async (_, k) =>
+          connect(
+            (await post(path + "/join", { name: "Guest " + (i + k) })).token,
+          ),
+        ),
+      )),
+    );
+  await host.until((v) => v.count === count);
+  await post(path + "/join", { name: "Guest 0" }, false);
+  if (count === 100) await post(path + "/join", { name: "Extra" }, false);
+  console.log("Lobby passed with", count, "players");
+  players[0].send("next");
+  for (let n = 0; n < rounds; n++) {
+    if (host.v.phase !== "question") host.send("next");
+    await host.until((v) => v.phase === "question" && v.index === n);
+    assert.equal(host.v.answered, 0);
+    await Promise.all(
+      players.map((p) =>
+        p.until((v) => v.phase === "question" && v.index === n),
+      ),
+    );
+    const start = Date.now();
+    const before = players[0].v.score;
+    for (const [i, p] of players.entries()) {
+      assert(!("key" in p.v) && !("note" in p.v));
+      p.send("answer", { choice: i % 2 });
+      p.send("answer", { choice: 1 - (i % 2) });
+    }
+    await host.until((v) => v.answered === count);
+    await Promise.all(
+      players.map((p, i) => p.until((v) => v.choice === i % 2)),
+    );
+    assert.equal(players[0].v.score, before);
+    if (n === 0) {
+      players[0].ws.close();
+      players[0] = await connect(players[0].token);
+      assert.equal(players[0].v.choice, 0);
+    } else host.send("next");
+    const reveal = await host.until((v) => v.phase === "reveal");
+    assert.equal(reveal.counts[0], Math.ceil(count / 2));
+    assert.equal(reveal.counts[1], Math.floor(count / 2));
+    assert(!reveal.board);
+    if (n + 1 < rounds && n % 2 === 0) {
+      host.send("next");
+      const next = await host.until(
+        (v) => v.phase === "question" && v.index === n + 1,
+      );
+      assert.equal(next.version, reveal.version + 1);
+      assert(!next.board);
+      console.log("Round", n + 1, "passed without standings");
+      continue;
+    }
+    if (n + 1 === rounds) {
+      host.send("next");
+      const completed = await host.until(
+        (v) => v.phase === "final" && v.leaderboardHidden,
+      );
+      assert.equal(completed.board.length, count);
+      await Promise.all(
+        players.map((p) =>
+          p.until((v) => v.phase === "final" && v.leaderboardHidden),
+        ),
+      );
+      assert(players.every((p) => !p.v.board));
+      assert.equal(players[0].v.correct, rounds);
+      players[0].send("showBoard");
+      players[0].ws.close();
+      players[0] = await connect(players[0].token);
+      assert(!players[0].v.board);
+      assert.equal(players[0].v.leaderboardHidden, true);
+    }
+    host.send("showBoard");
+    const state = await host.until(
+      (v) =>
+        !v.leaderboardHidden &&
+        v.phase === (n + 1 === rounds ? "final" : "board"),
+    );
+    assert.equal(state.board.length, count);
+    assert(
+      state.board[0].score >= 900 * (n + 1) &&
+        state.board[0].score <= 1000 * (n + 1),
+    );
+    assert.equal(state.board.at(-1).score, 0);
+    console.log("Round", n + 1, "passed", Date.now() - start, "ms");
+  }
+  await Promise.all(
+    players.map((p) =>
+      p.until((v) => v.phase === "final" && !v.leaderboardHidden),
+    ),
+  );
+  assert(players.every((p) => !p.v.board.some((row) => row.results)));
+  assert(host.v.board.every((row) => row.results.length === rounds));
+  host.send("again");
+  await host.until((v) => v.phase === "lobby");
+  await players[0].until((v) => v.phase === "lobby" && v.score === 0);
+  host.send("lock", { locked: true });
+  await host.until((v) => v.locked);
+  await post(path + "/join", { name: "Locked" }, false);
+  host.send("remove", { name: "Guest 0" });
+  await host.until((v) => v.count === count - 1);
+  console.log("Final, rematch, lock and removal passed");
+} finally {
+  for (const ws of sockets) ws.terminate();
+}

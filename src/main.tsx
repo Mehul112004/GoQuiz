@@ -1,0 +1,248 @@
+import { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ArrowRight,
+  ArrowLeft,
+  Presentation,
+  CircleHelp,
+  X,
+  Check,
+} from "lucide-react";
+import Editor from "./Editor";
+import { Live } from "./Live";
+import {
+  go,
+  recent,
+  cleanExpired,
+  request,
+  openRoom,
+  load,
+  store,
+} from "./utils";
+import "@fontsource-variable/nunito";
+import "./style.css";
+
+function Home({ code }: { code?: string }) {
+  const [pin, enter] = useState(""),
+    [name, setName] = useState(""),
+    [error, fail] = useState(""),
+    [busy, wait] = useState(false);
+  const [title, setTitle] = useState("");
+  const rooms = recent();
+  useEffect(() => {
+    if (code)
+      request("/" + code)
+        .then((d) => setTitle(d.title))
+        .catch((e) => fail(e.message));
+  }, [code]);
+  async function join() {
+    if (!code && pin.length !== 6) {
+      fail("Enter all 6 digits of the room code.");
+      return;
+    }
+    wait(true);
+    fail("");
+    try {
+      if (!code) {
+        await request("/" + pin);
+        go("join/" + pin);
+      } else {
+        const data = await request("/" + code + "/join", { name });
+        openRoom({ ...data, code, title, host: false });
+      }
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <main className="home">
+      <div className="landing">
+        <img className="hero" src="/celebrate.svg" alt="" />
+        <div className="entry">
+          {code ? (
+            <>
+              <button className="plain" onClick={() => go()}>
+                <ArrowLeft />
+                Back
+              </button>
+              <h1>{title || "Join a quiz"}</h1>
+              <p>
+                Room code <strong>{code}</strong>
+              </p>
+            </>
+          ) : (
+            <h1>Join a quiz</h1>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              join();
+            }}
+            className="column"
+          >
+            {code ? (
+              <label>
+                Your name
+                <input
+                  autoComplete="nickname"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="First name or nickname"
+                  maxLength={32}
+                  required
+                />
+              </label>
+            ) : (
+              <label>
+                Enter the 6-digit room code
+                <input
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete="off"
+                  className="pin"
+                  value={pin}
+                  onChange={(e) => {
+                    enter(e.target.value.replace(/\D/g, "").slice(0, 6));
+                    fail("");
+                  }}
+                  placeholder="000000"
+                />
+              </label>
+            )}
+            {error && (
+              <div role="alert" className="error">
+                {error}
+              </div>
+            )}
+            <button
+              className="primary wide"
+              disabled={busy || (!!code && !title)}
+            >
+              {busy ? "Connecting…" : code ? "Join quiz" : "Continue"}{" "}
+              <ArrowRight />
+            </button>
+          </form>
+          {!code && (
+            <>
+              <div className="or">or</div>
+              <button className="wide" onClick={() => go("create")}>
+                <Presentation />
+                Host a quiz
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      {!code && rooms.length > 0 && (
+        <details className="history">
+          <summary>Return to a recent room</summary>
+          <div className="column">
+            {rooms.map((t) => (
+              <button key={t.token} onClick={() => openRoom(t)}>
+                {t.title} · {t.code} · {t.host ? "Host" : "Player"}
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
+    </main>
+  );
+}
+function App() {
+  const [page, show] = useState(location.hash.slice(2));
+  const [large, resize] = useState(() => !!load<boolean>("goquiz:large"));
+  const help = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const change = () => {
+      show(location.hash.slice(2));
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", change);
+    return () => window.removeEventListener("hashchange", change);
+  }, []);
+  useEffect(() => {
+    document.documentElement.classList.toggle("large", large);
+    store("goquiz:large", large);
+  }, [large]);
+  useEffect(() => {
+    document
+      .querySelector<HTMLElement>("main h1")
+      ?.setAttribute("tabindex", "-1");
+    if (page)
+      document
+        .querySelector<HTMLElement>("main h1")
+        ?.focus({ preventScroll: true });
+  }, [page]);
+  const join = page.match(/^join\/(\d{6})$/);
+  return (
+    <>
+      <header>
+        <a href="#/" className="brand" aria-label="GoQuiz home">
+          <img src="/mark.svg" alt="" />
+          GoQuiz
+        </a>
+        <div className="row">
+          <button
+            className="plain"
+            aria-label="Larger text"
+            aria-pressed={large}
+            onClick={() => resize(!large)}
+          >
+            <b>Aa</b>
+            <span>Large text</span>
+            {large && <Check />}
+          </button>
+          <button className="plain" onClick={() => help.current?.showModal()}>
+            <CircleHelp />
+            Help
+          </button>
+        </div>
+      </header>
+      <dialog ref={help} aria-labelledby="help-title">
+        <div className="row spread">
+          <h2 id="help-title">How to play</h2>
+          <button aria-label="Close help" onClick={() => help.current?.close()}>
+            <X />
+          </button>
+        </div>
+        <h3>Joining a quiz</h3>
+        <p>
+          Enter the 6 digits shown by your host or scan the QR code with your
+          phone camera. Type your name and wait for the quiz to begin.
+        </p>
+        <p>
+          Pick an answer and press Submit answer before time runs out. You can
+          change your choice until you submit. Each correct answer earns 900
+          points plus up to 100 for speed. Wrong answers earn zero.
+        </p>
+        <h3>Hosting a quiz</h3>
+        <p>
+          Choose Host a quiz. Write your own questions, import a file or add a
+          practice quiz. Open the lobby, share the room code, then press Start
+          quiz. Share quiz link stays at the top of the room. After each reveal,
+          advance directly or choose Show leaderboard.
+        </p>
+        <p>
+          Use the GoQuiz logo to go home. You can return to recent rooms on this
+          browser for up to 48 hours.
+        </p>
+        <button className="primary wide" onClick={() => help.current?.close()}>
+          Got it
+        </button>
+      </dialog>
+      {page === "create" ? (
+        <Editor />
+      ) : /^(play|host)\/\d{6}$/.test(page) ? (
+        <Live page={page} key={page} />
+      ) : (
+        <Home key={page} code={join?.[1]} />
+      )}
+    </>
+  );
+}
+cleanExpired();
+window.addEventListener("pageshow", cleanExpired);
+setInterval(cleanExpired, 60000);
+createRoot(document.getElementById("root")!).render(<App />);

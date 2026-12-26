@@ -1,0 +1,559 @@
+import { useState, useEffect, useRef } from "react";
+import { ShareQuiz } from "./ShareQuiz";
+import { QRCodeSVG } from "qrcode.react";
+import {
+  Trophy,
+  Lock,
+  LockOpen,
+  Copy,
+  Check,
+  Play,
+  Clock3,
+  Download,
+  RotateCcw,
+  ArrowRight,
+  Users,
+  X,
+  CheckCircle2,
+  Medal,
+} from "lucide-react";
+import { getTicket, api, download, go, type Ticket } from "./utils";
+import { letters, type View } from "./shared";
+function Timer({ end, offset }: { end: number; offset: number }) {
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const id = setInterval(() => tick(Date.now()), 200);
+    return () => clearInterval(id);
+  }, []);
+  const left = Math.max(0, Math.ceil((end - now - offset) / 1000));
+  return (
+    <strong role="timer" className="clock">
+      <Clock3 /> {left} s
+    </strong>
+  );
+}
+function Board({ v }: { v: View }) {
+  const rows = v.board!,
+    mine = rows.find((x) => x.name === v.name),
+    final = v.phase === "final";
+  const [all, show] = useState(false);
+  const shown = all ? rows : rows.slice(0, 5);
+  return (
+    <>
+      {mine && (
+        <div className="notice" role="status">
+          You’re #{mine.rank} of {rows.length} · {mine.score.toLocaleString()}{" "}
+          points · {mine.correct} correct
+        </div>
+      )}
+      {final && rows.filter((p) => p.rank <= 3).length <= 3 && (
+        <div className="winners">
+          {rows
+            .filter((p) => p.rank <= 3)
+            .slice(0, 3)
+            .map((p) => (
+              <div key={p.name} className={"winner r" + p.rank}>
+                {p.rank === 1 ? <Trophy /> : <Medal />}
+                <b>
+                  #{p.rank} {p.name}
+                </b>
+                <span>{p.score.toLocaleString()} points</span>
+              </div>
+            ))}
+        </div>
+      )}
+      <div className="card scores">
+        <table>
+          <caption className="sr">Player rankings</caption>
+          <thead>
+            <tr>
+              <th>Rank</th>
+              <th>Player</th>
+              <th>Points</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((p) => (
+              <tr key={p.name} className={p === mine ? "mine" : ""}>
+                <td>{p.rank}</td>
+                <td>
+                  {p.name}
+                  {p === mine ? " (you)" : ""}{" "}
+                  {p.change !== 0 && (
+                    <small>
+                      {p.change > 0 ? "↑" : "↓"}
+                      {Math.abs(p.change)}
+                    </small>
+                  )}
+                </td>
+                <td>{p.score.toLocaleString()}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > 5 && (
+        <button onClick={() => show(!all)}>
+          {all ? "Show top five" : "Show everyone"}
+        </button>
+      )}
+    </>
+  );
+}
+export function Live({ page }: { page: string }) {
+  const [ticket] = useState(() => getTicket(page));
+  if (!ticket)
+    return (
+      <main className="page">
+        <h1>Room unavailable</h1>
+        <p>This session expired or belongs to another browser.</p>
+        <button onClick={() => go()}>Go home</button>
+      </main>
+    );
+  return <Room ticket={ticket} />;
+}
+function Room({ ticket: t }: { ticket: Ticket }) {
+  const [v, set] = useState<View>(),
+    [offline, disconnected] = useState(true),
+    [error, fail] = useState(""),
+    [copied, copy] = useState("");
+  const [draft, setDraft] = useState<{
+    version: number;
+    choice: number;
+    sending: boolean;
+  }>();
+  const socket = useRef<WebSocket | null>(null),
+    offset = useRef(0);
+  const invite = location.origin + "/#/join/" + t.code;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    let done = false,
+      timer = 0,
+      attempts = 0;
+    function connect() {
+      if (done) return;
+      const ws = new WebSocket(
+        (location.protocol === "https:" ? "wss://" : "ws://") +
+          location.host +
+          api +
+          "/" +
+          t.code +
+          "/live",
+        ["goquiz", t.token],
+      );
+      socket.current = ws;
+      ws.onmessage = (e) => {
+        if (done || socket.current !== ws) return;
+        const next: View = JSON.parse(e.data);
+        offset.current = next.now - Date.now();
+        setDraft((old) => {
+          if (!old || old.version !== next.version || next.choice != null)
+            return undefined;
+          return old.sending ? { ...old, sending: false } : old;
+        });
+        set(next);
+        disconnected(false);
+        attempts = 0;
+      };
+      ws.onclose = (e) => {
+        if (done || socket.current !== ws) return;
+        disconnected(true);
+        if ((e.code >= 4000 && e.code <= 4003) || Date.now() >= t.expires) {
+          if (e.code !== 4002)
+            try {
+              localStorage.removeItem("goquiz:ticket:" + t.token);
+            } catch {}
+          fail(e.reason || "This room has expired.");
+          return;
+        }
+        timer = window.setTimeout(connect, Math.min(5000, 700 * ++attempts));
+      };
+    }
+    connect();
+    const expiry = window.setTimeout(
+      () => {
+        done = true;
+        socket.current?.close();
+        fail("The 48-hour room has expired.");
+      },
+      Math.max(0, t.expires - Date.now()),
+    );
+    return () => {
+      done = true;
+      clearTimeout(timer);
+      clearTimeout(expiry);
+      socket.current?.close();
+    };
+  }, [t]);
+  useEffect(() => {
+    if (v) {
+      if (!document.querySelector("dialog[open]"))
+        heading.current?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+  }, [v?.phase]);
+  function send(type: string, extra: object = {}) {
+    if (socket.current?.readyState !== WebSocket.OPEN) return false;
+    socket.current.send(
+      JSON.stringify({ type, version: v?.version, ...extra }),
+    );
+    return true;
+  }
+  if (error)
+    return (
+      <main className="page">
+        <h1>Room closed</h1>
+        <p role="alert">{error}</p>
+        <button onClick={() => go()}>Go home</button>
+      </main>
+    );
+  if (!v)
+    return (
+      <main className="page">
+        <h1 role="status">Connecting to the quiz…</h1>
+        <p>Check your connection if this takes a while.</p>
+        <button onClick={() => go()}>Go home</button>
+      </main>
+    );
+  const { host, phase, question: q } = v;
+  const lobby = phase === "lobby",
+    reveal = phase === "reveal",
+    final = phase === "final";
+  const last = v.index === v.total - 1;
+  const selected =
+    v.choice ?? (draft?.version === v.version ? draft.choice : undefined);
+  const answering = !host && phase === "question" && !v.waiting;
+  const canShowBoard = host && (reveal || (final && v.leaderboardHidden));
+  const title = lobby
+    ? v.title
+    : phase === "question" || reveal
+      ? q!.text
+      : final
+        ? v.leaderboardHidden
+          ? "Quiz complete"
+          : "Final results"
+        : "Leaderboard";
+  const next = lobby
+    ? "Start quiz"
+    : phase === "question"
+      ? "Close & reveal"
+      : reveal && last
+        ? "Finish quiz"
+        : final
+          ? "Play again"
+          : "Next question";
+  const controls = host && (
+    <div className="hostActions">
+      <button
+        className="primary wide"
+        disabled={offline || (lobby && !v.count)}
+        onClick={() => {
+          if (
+            !final ||
+            confirm(
+              "Reset scores and return everyone to the lobby? Download your results first.",
+            )
+          )
+            send(final ? "again" : "next");
+        }}
+      >
+        {lobby && <Play />}
+        {next}
+        {final ? <RotateCcw /> : <ArrowRight />}
+      </button>
+      {canShowBoard && (
+        <button
+          className="wide"
+          disabled={offline}
+          onClick={() => send("showBoard")}
+        >
+          <Trophy /> Show leaderboard
+        </button>
+      )}
+    </div>
+  );
+  return (
+    <main className="page live column">
+      {offline && (
+        <div role="alert" className="error">
+          Connection lost. Reconnecting…
+        </div>
+      )}
+      <div className={host ? "row spread hostBar" : "row spread"}>
+        <strong>
+          {host ? "Host" : v.name}{" "}
+          {lobby
+            ? "· Lobby"
+            : !final
+              ? "· Question " + (v.index + 1) + " of " + v.total
+              : ""}
+        </strong>
+        {phase === "question" ? (
+          <Timer end={v.end} offset={offset.current} />
+        ) : (
+          <span>
+            Code <b>{t.code}</b>
+          </span>
+        )}
+        {host && (
+          <ShareQuiz
+            url={invite}
+            title={v.title}
+            locked={v.locked}
+            finished={final}
+          />
+        )}
+      </div>
+      <h1 tabIndex={-1} ref={heading}>
+        {title}
+      </h1>
+      {lobby && host && (
+        <>
+          <div className="card invite">
+            <QRCodeSVG
+              value={invite}
+              size={180}
+              marginSize={2}
+              title="Scan to join the quiz"
+            />
+            <div>
+              <strong>Join at {location.host}</strong>
+              <div className="bigcode">
+                {t.code.slice(0, 3)} {t.code.slice(3)}
+              </div>
+              <button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(invite);
+                    copy("Link copied");
+                  } catch {
+                    copy(invite);
+                  }
+                }}
+              >
+                <Copy />
+                Copy invite link
+              </button>{" "}
+              <span role="status">{copied}</span>
+            </div>
+          </div>
+          <div className="row spread">
+            <h2>
+              <Users /> {v.count} of 100 joined
+            </h2>
+            <button onClick={() => send("lock", { locked: !v.locked })}>
+              {v.locked ? <LockOpen /> : <Lock />}
+              {v.locked ? "Unlock room" : "Lock room"}
+            </button>
+          </div>
+          {controls}
+          {!v.count ? (
+            <p role="status">Waiting for the first player to join.</p>
+          ) : (
+            <div className="row">
+              {v.roster!.map((name) => (
+                <button
+                  className="chip"
+                  aria-label={"Remove " + name}
+                  key={name}
+                  onClick={() => {
+                    if (confirm("Remove " + name + " from this room?"))
+                      send("remove", { name });
+                  }}
+                >
+                  {name}
+                  <X size={18} />
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="hint">
+            Room expires {new Date(v.expires).toLocaleString()}.
+          </p>
+        </>
+      )}
+      {lobby && !host && (
+        <div className="card center">
+          <CheckCircle2 size={54} />
+          <h2>You’re in, {v.name}!</h2>
+          <p role="status">
+            Wait here. The quiz will start when the host is ready.
+          </p>
+        </div>
+      )}
+      {q && (
+        <>
+          {reveal && (
+            <div className="notice" role="status">
+              {host
+                ? "Correct answer"
+                : v.waiting
+                  ? "You joined this round"
+                  : v.choice == null
+                    ? "No answer recorded"
+                    : v.choice === v.key
+                      ? "Correct! +" + v.points + " points"
+                      : "Incorrect. The correct answer is"}{" "}
+              · {letters[v.key!]} · {q.options[v.key!]}
+            </div>
+          )}
+          {v.waiting && !reveal ? (
+            <div className="notice">
+              You joined during this question. You can play from the next one.
+            </div>
+          ) : (
+            <div className="answers">
+              {q.options.map((opt, i) => {
+                const picked = (answering ? selected : v.choice) === i,
+                  correct = reveal && v.key === i;
+                const content = (
+                  <>
+                    <span className="letter">{letters[i]}</span>
+                    <span>
+                      {opt}
+                      {picked && v.choice != null && <small>Your answer</small>}
+                    </span>
+                    {(correct || (picked && !reveal)) && <Check />}
+                    {reveal && (
+                      <b className="votes">
+                        {v.counts![i]} {v.counts![i] === 1 ? "vote" : "votes"}
+                      </b>
+                    )}
+                  </>
+                );
+                const style =
+                  "answer a" +
+                  i +
+                  (picked ? " picked" : "") +
+                  (correct ? " correct" : "");
+                return host || reveal ? (
+                  <div className={style} key={i}>
+                    {content}
+                  </div>
+                ) : (
+                  <button
+                    key={i}
+                    className={style}
+                    aria-pressed={picked}
+                    disabled={offline || v.choice != null || draft?.sending}
+                    onClick={() =>
+                      setDraft({
+                        version: v.version,
+                        choice: i,
+                        sending: false,
+                      })
+                    }
+                  >
+                    {content}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {answering && v.choice == null && (
+            <div className="submitArea">
+              <button
+                className="primary wide"
+                disabled={offline || !draft || draft.sending}
+                onClick={() => {
+                  if (
+                    draft &&
+                    !draft.sending &&
+                    send("answer", { choice: draft.choice })
+                  )
+                    setDraft({ ...draft, sending: true });
+                }}
+              >
+                <CheckCircle2 />{" "}
+                {draft?.sending ? "Submitting…" : "Submit answer"}
+              </button>
+            </div>
+          )}
+          {reveal && v.note && <p>{v.note}</p>}
+          {host ? (
+            <>
+              <div className="row spread">
+                <strong>
+                  {v.answered} {v.answered === 1 ? "answer" : "answers"}{" "}
+                  received
+                </strong>
+                <button onClick={() => send("lock", { locked: !v.locked })}>
+                  {v.locked ? "Unlock room" : "Lock room"}
+                </button>
+              </div>
+              {controls}
+            </>
+          ) : (
+            <p className="center" role="status">
+              {reveal
+                ? "Total score · " + v.score + " points"
+                : v.waiting
+                  ? ""
+                  : v.choice != null
+                    ? "Answer submitted. Waiting for the result."
+                    : draft?.sending
+                      ? "Waiting for confirmation…"
+                      : selected == null
+                        ? "Choose an answer, then press Submit answer."
+                        : letters[selected] +
+                          " selected. You can change your choice before submitting."}
+            </p>
+          )}
+        </>
+      )}
+      {(phase === "board" || final) && (
+        <>
+          {v.leaderboardHidden ? (
+            <div className="notice" role="status">
+              {host
+                ? "The quiz is finished. Scores are private until you show the leaderboard."
+                : v.score?.toLocaleString() +
+                  " points · " +
+                  v.correct +
+                  " of " +
+                  v.total +
+                  " correct"}
+            </div>
+          ) : (
+            <Board v={v} key={v.version} />
+          )}
+          {host && final && (
+            <button
+              onClick={() =>
+                download(v.title + " results", [
+                  [
+                    "Rank",
+                    "Name",
+                    "Score",
+                    "Correct",
+                    ...Array.from(
+                      { length: v.total },
+                      (_, i) => "Question " + (i + 1),
+                    ),
+                  ],
+                  ...v.board!.map((p) => [
+                    p.rank,
+                    p.name,
+                    p.score,
+                    p.correct,
+                    ...Array.from(
+                      { length: v.total },
+                      (_, i) => p.results?.[i] ?? 0,
+                    ),
+                  ]),
+                ])
+              }
+            >
+              <Download />
+              Download results
+            </button>
+          )}
+
+          {controls}
+          {!host && !final && <p>Waiting for the next question…</p>}
+          {final && <button onClick={() => go()}>Return home</button>}
+        </>
+      )}
+    </main>
+  );
+}
