@@ -6,7 +6,6 @@ export type Question = {
   note: string;
 };
 export type QuizSettings = {
-  showRankings: boolean;
   minPoints: number;
   maxPoints: number;
 };
@@ -19,6 +18,7 @@ export type Phase = "lobby" | "question" | "reveal" | "board" | "final";
 export type Standing = {
   name: string;
   phone?: string;
+  elapsedMs?: number;
   score: number;
   rank: number;
   correct: number;
@@ -49,12 +49,7 @@ export type View = {
   choice?: number;
   points?: number;
   board?: Standing[];
-  leaderboardHidden?: boolean;
-  showRankings?: boolean;
   quizTotal?: number;
-  correct?: number;
-  results?: number[];
-  correctAnswers?: boolean[];
 };
 export const lifetime = 48 * 60 * 60 * 1000;
 export const letters = "ABCD";
@@ -141,9 +136,7 @@ export function valid(q: Quiz) {
       (typeof s === "object" &&
         s !== null &&
         !Array.isArray(s) &&
-        !scoringIssue(s) &&
-        (s.showRankings === undefined ||
-          typeof s.showRankings === "boolean"))) &&
+        !scoringIssue(s))) &&
     Array.isArray(q.questions) &&
     q.questions.length >= 1 &&
     q.questions.length <= maxQuestions &&

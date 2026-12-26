@@ -174,20 +174,15 @@ test("AhaSlides enforces quiz limits without dropping choices or guessing keys",
   assert.equal(q.key, -1);
   assert(issue(q));
 });
-test("Settings validation", () => {
-  const [q] = word("Question 1. Is this valid?\nA) Yes\nB) No\nAnswer: A");
-  assert(valid({ title: "Quiz", questions: [q] }));
+test("Legacy quiz settings remain readable", () => {
+  const questions = word("Ready?\nA) Yes\nB) No\nAnswer: A");
+  const oldQuiz = {
+    title: "Quiz",
+    questions,
+    settings: { showRankings: true, minPoints: 100 },
+  };
+  assert(valid(oldQuiz));
   assert(
-    valid({ title: "Quiz", questions: [q], settings: { showRankings: false } }),
-  );
-  assert(
-    valid({ title: "Quiz", questions: [q], settings: { showRankings: true } }),
-  );
-  assert(
-    !valid({
-      title: "Quiz",
-      questions: [q],
-      settings: { showRankings: "yes" as unknown as boolean },
-    }),
+    !valid({ ...oldQuiz, settings: [] as unknown as typeof oldQuiz.settings }),
   );
 });

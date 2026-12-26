@@ -229,15 +229,16 @@ function App() {
         <p>
           Pick an answer and press Submit answer before time runs out. You can
           change your choice until you submit. The host sets the points for a
-          correct answer. If there’s a speed bonus, submitting sooner earns
-          more points. Wrong or missed answers earn zero.
+          correct answer. If there’s a speed bonus, submitting sooner earns more
+          points. Wrong or missed answers earn zero.
         </p>
         <h3>Hosting a quiz</h3>
         <p>
           Choose Host a quiz. Write your own questions, import a file or add a
           practice quiz. Open the lobby, share the room code, then press Start
           quiz. Share quiz link stays at the top of the room. After each reveal,
-          advance directly or choose Show leaderboard.
+          advance directly or choose Show leaderboard. Once the quiz ends, only
+          the host can open Results or download the scores.
         </p>
         <p>
           Use the GoQuiz logo to go home. You can return to recent rooms on this

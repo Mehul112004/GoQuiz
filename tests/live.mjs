@@ -129,86 +129,70 @@ try {
       console.log("Round", n + 1, "passed without standings");
       continue;
     }
-    if (n + 1 === rounds) {
-      host.send("next");
-      const completed = await host.until(
-        (v) => v.phase === "final" && v.leaderboardHidden,
-      );
-      assert.equal(completed.board.length, count);
-      assert.equal(
-        completed.board.find((p) => p.name === "🌻 Asha").phone,
-        "9876543210",
-      );
-      await Promise.all(
-        players.map((p) =>
-          p.until((v) => v.phase === "final" && v.leaderboardHidden),
-        ),
-      );
-      assert(players.every((p) => !p.v.board));
-      assert.equal(players[0].v.correct, rounds);
-      assert.equal(players[0].v.results.length, rounds);
-      assert(
-        players[0].v.results.every(
-          (pts) => pts >= settings.minPoints && pts <= settings.maxPoints,
-        ),
-      );
-      assert(players[0].v.correctAnswers.every(Boolean));
-      players[0].send("showBoard");
-      players[0].ws.close();
-      players[0] = await connect(players[0].token);
-      assert(!players[0].v.board);
-      assert.equal(players[0].v.leaderboardHidden, true);
-    }
     host.send("showBoard");
-    const state = await host.until(
-      (v) =>
-        !v.leaderboardHidden &&
-        v.phase === (n + 1 === rounds ? "final" : "board"),
-    );
+    const state = await host.until((v) => v.phase === "board" && v.index === n);
     assert.equal(state.board.length, count);
-    const publicView = await players[0].until((v) => v.board && v.index === n);
+    const publicView = await players[0].until(
+      (v) => v.phase === "board" && v.index === n,
+    );
     assert(!JSON.stringify(publicView).includes("9876543210"));
+    assert(
+      publicView.board.every(
+        (row) => row.phone == null && row.elapsedMs == null && !row.results,
+      ),
+    );
+    assert.equal(publicView.board[0].rank, 1);
+    assert.equal(publicView.board[0].correct, n + 1);
     assert(
       state.board[0].score >= settings.minPoints * (n + 1) &&
         state.board[0].score <= settings.maxPoints * (n + 1),
     );
-    assert.equal(state.board.at(-1).score, 0);
+    if (count > 1) assert.equal(state.board.at(-1).score, 0);
     console.log("Round", n + 1, "passed", Date.now() - start, "ms");
   }
-  await Promise.all(
-    players.map((p) =>
-      p.until((v) => v.phase === "final" && !v.leaderboardHidden),
+  host.send("next");
+  const completed = await host.until((v) => v.phase === "final");
+  assert.equal(completed.board.length, count);
+  const first = completed.board.find((p) => p.name === "🌻 Asha");
+  assert.equal(first.phone, "9876543210");
+  assert.equal(first.correct, rounds);
+  assert(
+    first.results.every(
+      (pts) => pts >= settings.minPoints && pts <= settings.maxPoints,
     ),
   );
-  assert.equal(host.v.showRankings, false);
   assert(
-    players.every(
+    completed.board.every(
       (p) =>
-        !p.v.showRankings &&
-        p.v.board.length === Math.min(10, count) &&
-        p.v.board.every(
-          (row) => row.rank === 0 && row.score === 0 && !row.results,
-        ),
+        p.results.length === rounds &&
+        p.elapsedMs >= 0 &&
+        p.elapsedMs <= rounds * 20000,
     ),
   );
-  assert(host.v.board.every((row) => row.results.length === rounds));
+  function privateFinish(v) {
+    assert.equal(v.phase, "final");
+    for (const key of [
+      "board",
+      "score",
+      "results",
+      "roster",
+      "correct",
+      "choice",
+      "correctAnswers",
+    ])
+      assert(!(key in v), key + " should be private");
+  }
+  await Promise.all(
+    players.map(async (p) =>
+      privateFinish(await p.until((v) => v.phase === "final")),
+    ),
+  );
+  // Old visibility controls and reconnects must never reveal the results.
+  host.send("showBoard");
   host.send("settings", { showRankings: true });
-  await host.until((v) => v.showRankings);
-  await Promise.all(
-    players.map((p) =>
-      p.until((v) => v.showRankings && v.board.length === count),
-    ),
-  );
-  assert(
-    players.every((p) => !p.v.board.some((row) => row.results || row.phone)),
-  );
-  assert(players[0].v.board[0].rank === 1 && players[0].v.board[0].score > 0);
-  host.send("settings", { showRankings: false });
-  await Promise.all(
-    players.map((p) =>
-      p.until((v) => !v.showRankings && v.board.length === Math.min(10, count)),
-    ),
-  );
+  players[0].ws.close();
+  players[0] = await connect(players[0].token);
+  privateFinish(players[0].v);
   host.send("again");
   await host.until((v) => v.phase === "lobby" && v.index === -1);
   await players[0].until((v) => v.phase === "lobby" && v.score === 0);
@@ -232,16 +216,24 @@ try {
       players[1].send("answer", { choice: 0 });
       await players[1].until((v) => v.choice === 0);
       host.send("end");
-      await host.until((v) => v.phase === "final" && v.leaderboardHidden);
-      await players[1].until((v) => v.phase === "final" && v.leaderboardHidden);
-      assert.equal(players[1].v.total, 1);
-      assert.equal(players[1].v.quizTotal, rounds);
-      assert.equal(players[1].v.score, 0);
-      assert.equal(players[1].v.results.length, 1);
+      await host.until((v) => v.phase === "final");
+      privateFinish(await players[1].until((v) => v.phase === "final"));
       assert.equal(host.v.total, 1);
-      assert(host.v.board.every((row) => row.results.length === 1));
-      host.send("showBoard");
-      await host.until((v) => v.phase === "final" && !v.leaderboardHidden);
+      assert.equal(host.v.quizTotal, rounds);
+      assert(
+        host.v.board.every(
+          (row) =>
+            row.results.length === 1 && row.score === 0 && row.correct === 0,
+        ),
+      );
+      assert(
+        host.v.board
+          .filter((row) => row.name !== "Guest 1")
+          .every((row) => row.elapsedMs === 0),
+      );
+      assert(
+        host.v.board.find((row) => row.name === "Guest 1").elapsedMs < 5000,
+      );
       host.send("again");
       await host.until(
         (v) => v.phase === "lobby" && v.total === rounds && v.index === -1,
@@ -249,7 +241,7 @@ try {
     }
   }
   console.log(
-    "Final, settings, mid-session end, rematch, lock and removal passed",
+    "Private results, mid-session end, rematch, lock and removal passed",
   );
 } finally {
   for (const ws of sockets) ws.terminate();

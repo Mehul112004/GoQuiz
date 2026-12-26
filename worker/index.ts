@@ -17,6 +17,7 @@ type Player = {
   from: number;
   choices: number[];
   gains: number[];
+  times?: number[];
   previous: number;
 };
 type Game = {
@@ -25,8 +26,6 @@ type Game = {
   version: number;
   expires: number;
   locked: boolean;
-  leaderboardHidden?: boolean;
-  showRankings?: boolean;
   covered?: number;
   index: number;
   end: number;
@@ -43,18 +42,13 @@ const expired = () =>
 const list = (g: Game) => Object.values(g.players);
 const room = (env: Env, code: string) =>
   env.ROOMS.get(env.ROOMS.idFromName(code));
-const newGame = (
-  host: string,
-  expires: number,
-  showRankings = false,
-): Game => ({
+const newGame = (host: string, expires: number): Game => ({
   host,
   expires,
   phase: "lobby",
   index: -1,
   version: 0,
   locked: false,
-  showRankings,
   end: 0,
   players: {},
 });
@@ -118,7 +112,7 @@ export class QuizRoom extends DurableObject<Env> {
     if (this.game) return null;
     const host = crypto.randomUUID(),
       expires = Date.now() + lifetime;
-    this.game = newGame(host, expires, !!quiz.settings?.showRankings);
+    this.game = newGame(host, expires);
     this.quiz = quiz;
     this.ctx.storage.kv.put("quiz", quiz);
     this.save();
@@ -145,6 +139,7 @@ export class QuizRoom extends DurableObject<Env> {
       score: 0,
       choices: [],
       gains: [],
+      times: [],
       previous: 0,
     };
     this.save();
@@ -191,20 +186,28 @@ export class QuizRoom extends DurableObject<Env> {
   }
   standings(details = false): Standing[] {
     const g = this.game!,
-      count = g.covered ?? this.quiz!.questions.length;
+      count = g.covered ?? g.index + 1;
     const players = list(g).sort((a, b) => b.score - a.score);
     return players.map((p) => {
       const rank = 1 + players.findIndex((x) => x.score === p.score);
-      const slice = p.gains.slice(0, count);
+      // Old rooms may have submissions from before timing was recorded.
+      const timed =
+        details &&
+        p.choices
+          .slice(0, count)
+          .every((answer, i) => answer == null || p.times?.[i] != null);
       return {
         name: p.name,
         phone: details ? p.phone : undefined,
+        elapsedMs: timed
+          ? p.times?.slice(0, count).reduce((sum, ms) => sum + (ms ?? 0), 0)
+          : undefined,
         score: p.score,
         rank,
         correct: this.correctAnswers(p, count).filter(Boolean).length,
         change: p.previous ? p.previous - rank : 0,
         results: details
-          ? Array.from({ length: count }, (_, i) => slice[i] ?? 0)
+          ? Array.from({ length: count }, (_, i) => p.gains[i] ?? 0)
           : undefined,
       };
     });
@@ -231,13 +234,20 @@ export class QuizRoom extends DurableObject<Env> {
       expires: g.expires,
       phase: g.phase,
       locked: g.locked,
-      showRankings: !!g.showRankings,
       count: all.length,
       now: Date.now(),
       end: g.end,
       answered: people.filter((x) => x.choices[g.index] != null).length,
     };
-    if (host) v.roster = all.map((x) => x.name);
+    if (g.phase === "final") {
+      if (host) {
+        if (covered < quiz.questions.length)
+          v.quizTotal = quiz.questions.length;
+        v.board = this.standings(true);
+      }
+      return v;
+    }
+    if (host && g.phase === "lobby") v.roster = all.map((x) => x.name);
     if (p)
       Object.assign(v, {
         name: p.name,
@@ -255,32 +265,7 @@ export class QuizRoom extends DurableObject<Env> {
         (_, i) => people.filter((x) => x.choices[g.index] === i).length,
       );
     }
-    if (g.phase === "final") {
-      if (covered < quiz.questions.length) v.quizTotal = quiz.questions.length;
-      v.leaderboardHidden = !!g.leaderboardHidden;
-      if (p) {
-        const slice = p.gains.slice(0, covered);
-        v.correctAnswers = this.correctAnswers(p, covered);
-        v.correct = v.correctAnswers.filter(Boolean).length;
-        v.results = Array.from({ length: covered }, (_, i) =>
-          i < p.from ? -1 : (slice[i] ?? 0),
-        );
-      }
-      // The host keeps full results for CSV export, while players only get top 10 names unless rankings are enabled.
-      if (host) v.board = this.standings(true);
-      else if (!g.leaderboardHidden)
-        v.board = g.showRankings
-          ? this.standings(false)
-          : this.standings(false)
-              .slice(0, 10)
-              .map((s) => ({
-                name: s.name,
-                score: 0,
-                rank: 0,
-                correct: 0,
-                change: 0,
-              }));
-    } else if (g.phase === "board") v.board = this.standings();
+    if (g.phase === "board") v.board = this.standings();
     return v;
   }
   send(ws: WebSocket, id: string) {
@@ -363,6 +348,10 @@ export class QuizRoom extends DurableObject<Env> {
         p.choices[n] == null
       ) {
         p.choices[n] = m.choice;
+        (p.times ??= [])[n] = Math.max(
+          0,
+          receivedAt - (g.end - q.seconds * 1000),
+        );
         p.gains[n] =
           q.key === m.choice
             ? points(g.end - receivedAt, q.seconds, this.quiz!.settings)
@@ -378,14 +367,6 @@ export class QuizRoom extends DurableObject<Env> {
       g.locked = !!m.locked;
       this.save();
       this.send(ws, id);
-      return;
-    }
-    if (m.type === "settings") {
-      if (typeof m.showRankings === "boolean") {
-        g.showRankings = m.showRankings;
-        this.save();
-        this.broadcast();
-      }
       return;
     }
     if (m.type === "remove" && g.phase === "lobby") {
@@ -407,19 +388,18 @@ export class QuizRoom extends DurableObject<Env> {
           score: 0,
           choices: [],
           gains: [],
+          times: [],
           previous: 0,
           from: 0,
         });
       g.index = -1;
       g.covered = undefined;
-      g.leaderboardHidden = false;
       await this.transition("lobby");
       return;
     }
     if (m.type === "end") {
       if (g.phase === "reveal" || g.phase === "board") {
         g.covered = g.index + 1;
-        g.leaderboardHidden = true;
         await this.transition("final");
       } else if (g.phase === "question" && g.index > 0) {
         for (const x of list(g)) {
@@ -427,34 +407,25 @@ export class QuizRoom extends DurableObject<Env> {
           if (gain) x.score = Math.max(0, x.score - gain);
           x.choices = x.choices.slice(0, g.index);
           x.gains = x.gains.slice(0, g.index);
+          x.times = x.times?.slice(0, g.index);
         }
         g.covered = g.index;
         g.index--;
-        g.leaderboardHidden = true;
         await this.transition("final");
       }
       return;
     }
     const last = g.index + 1 >= this.quiz!.questions.length;
-    if (
-      m.type === "showBoard" &&
-      (g.phase === "reveal" || (g.phase === "final" && g.leaderboardHidden))
-    ) {
-      const isFinal = g.phase === "final" || last;
-      g.leaderboardHidden = false;
-      await this.transition(isFinal ? "final" : "board");
+    if (m.type === "showBoard" && g.phase === "reveal") {
+      await this.transition("board");
       return;
     }
     if (m.type === "next") {
-      if (g.phase === "lobby" && !list(g).length) return;
-      if (g.phase === "lobby" || g.phase === "board") {
-        if (!last) await this.transition("question");
-      } else if (g.phase === "question") await this.transition("reveal");
-      else if (g.phase === "reveal") {
-        g.covered = last ? this.quiz!.questions.length : undefined;
-        g.leaderboardHidden = last;
+      if (g.phase === "lobby" && list(g).length)
+        await this.transition("question");
+      else if (g.phase === "question") await this.transition("reveal");
+      else if (g.phase === "reveal" || g.phase === "board")
         await this.transition(last ? "final" : "question");
-      }
     }
   }
 }

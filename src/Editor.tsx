@@ -12,7 +12,6 @@ import {
   X,
   CheckCircle2,
   ChevronDown,
-  SlidersHorizontal,
 } from "lucide-react";
 import {
   blank,
@@ -29,7 +28,7 @@ import { load, store, request, openRoom, download } from "./utils";
 const fresh = (): Quiz => ({
   title: "",
   questions: [blank()],
-  settings: { showRankings: false, ...defaultPoints },
+  settings: { ...defaultPoints },
 });
 const key = "goquiz:draft";
 function timed(questions: Question[], seconds: number) {
@@ -341,33 +340,6 @@ export default function Editor() {
               {error}
             </p>
           )}
-        </div>
-        <div className="card settingsCard">
-          <h2 className="settingsTitle">
-            <SlidersHorizontal size={20} /> Quiz settings
-          </h2>
-          <label className="toggleRow">
-            <input
-              type="checkbox"
-              checked={!!quiz.settings?.showRankings}
-              onChange={(e) =>
-                set({
-                  ...quiz,
-                  settings: {
-                    ...quiz.settings,
-                    showRankings: e.target.checked,
-                  },
-                })
-              }
-            />
-            <span>
-              <strong>Show final rankings &amp; podium</strong>
-              <small>
-                Off by default: the final leaderboard only shows the top 10
-                participants without podium, ranks, or scores.
-              </small>
-            </span>
-          </label>
         </div>
         <div className="row spread section">
           <h2>
