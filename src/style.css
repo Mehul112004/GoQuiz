@@ -962,3 +962,215 @@ tr:last-child td {
     scroll-margin-top: 8rem;
   }
 }
+
+/* Public lobby */
+header {
+  padding-block: 0.85rem;
+  border-bottom: 1px solid #182f431a;
+}
+.tryPro,
+.proPlan strong {
+  color: #352914;
+  background: #ffce60;
+  border: none;
+  border-radius: 100px;
+  font-size: 0.88rem;
+  min-height: 44px;
+}
+.tryPro:hover:enabled {
+  background: #ffbd35;
+}
+.intro {
+  text-align: center;
+}
+.intro .hero {
+  margin: auto;
+}
+.home:not(.joining) .hero {
+  width: min(82%, 39svh);
+}
+.intro h1 {
+  font-size: clamp(1.65rem, 3.3vw, 2.2rem);
+  letter-spacing: -0.05em;
+}
+.intro p {
+  max-width: 23rem;
+  color: #485e68;
+  margin: 0.65rem auto 0;
+}
+.home:not(.joining) .landing {
+  min-height: min(75svh, 760px);
+}
+.home:not(.joining) .entry {
+  border: 1px solid #dedfd7;
+  border-radius: 1.4rem;
+  box-shadow:
+    0 16px 46px #41331110,
+    0 3px 6px #41331109;
+  text-align: center;
+}
+.entry h2 {
+  font-size: 1.95rem;
+  margin-bottom: 1rem;
+}
+.entry .pin[inputmode] {
+  border-color: #bdcbc9;
+  background: #f8faf9;
+}
+.entry .wide:not(.primary) {
+  color: var(--green);
+  border-color: var(--green);
+}
+.features,
+.plans ul {
+  padding: 0;
+  list-style: none;
+}
+.features {
+  border-top: 1px solid #182f4324;
+  margin: 1.2rem auto 0;
+  padding-top: 1.3rem;
+  display: flex;
+  justify-content: space-evenly;
+  gap: 1rem;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+.features li,
+.plans li,
+.plans h3 {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+}
+.features svg,
+.plans li svg {
+  color: var(--green);
+}
+.plans {
+  width: min(94%, 43rem);
+  padding: clamp(16px, 3vw, 32px);
+  border: 0;
+  box-shadow: 0 20px 80px #10253933;
+  text-align: left;
+}
+.comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.8rem;
+  margin-top: 1rem;
+}
+.comparison section {
+  display: flex;
+  flex-direction: column;
+  padding: 1.15rem;
+  border-radius: 1rem;
+  border: 1px solid #cddbd6;
+  font-size: 0.89rem;
+}
+.comparison h3 {
+  margin: 0;
+  font-size: 1.45rem;
+}
+.comparison p {
+  margin: 0.25rem 0;
+  color: #526571;
+}
+.plans ul {
+  display: grid;
+  gap: 0.7rem;
+  margin: 1rem 0 1.45rem;
+}
+.comparison .proPlan {
+  background: var(--ink);
+  color: white;
+}
+.proPlan p {
+  color: #d4e3ef;
+}
+.comparison .proPlan svg {
+  color: #ffce60;
+}
+.comparison section > :last-child {
+  margin-top: auto;
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  border-radius: 14px;
+}
+@media (max-width: 840px) {
+  header .row {
+    gap: 0.15rem;
+  }
+  header button.plain span {
+    display: none;
+  }
+  .home:not(.joining) .intro {
+    display: contents;
+  }
+  .home:not(.joining) .hero {
+    width: min(38%, 18svh);
+  }
+  .intro h1 {
+    order: 2;
+    margin-top: 1rem;
+    font-size: 1.45rem;
+  }
+  .intro p {
+    order: 3;
+    margin: 0;
+    font-size: 0.95rem;
+  }
+  .joining .intro {
+    display: none;
+  }
+  .features {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+@media (max-width: 520px) {
+  header .tryPro {
+    padding: 0.4rem 0.6rem;
+    gap: 0.3rem;
+    font-size: 0.8rem;
+  }
+  header .brand {
+    font-size: 1.3rem;
+  }
+  header .brand img {
+    width: 1.55rem;
+  }
+  header button.plain {
+    padding: 0;
+    min-width: 40px;
+  }
+  .entry h2 {
+    font-size: 1.6rem;
+    margin-bottom: 0.6rem;
+  }
+  header .row {
+    margin-left: auto;
+  }
+}
+@media (max-width: 680px) {
+  .proPlan strong {
+    order: -1;
+    margin-bottom: 0.75rem;
+  }
+  .plans ul {
+    margin-bottom: 0.8rem;
+  }
+}
+@media (max-width: 360px) {
+  header .tryPro svg {
+    display: none;
+  }
+  header .brand {
+    font-size: 1.15rem;
+  }
+  header .row {
+    gap: 0;
+  }
+}

@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /api/
+
+Sitemap: https://goquiz.artemisquiz.workers.dev/sitemap.xml

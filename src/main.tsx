@@ -5,6 +5,10 @@ import {
   ArrowLeft,
   Presentation,
   CircleHelp,
+  Crown,
+  Users,
+  Trophy,
+  FileUp,
   X,
   Check,
 } from "lucide-react";
@@ -61,7 +65,18 @@ function Home({ code }: { code?: string }) {
   return (
     <main className={code ? "home joining" : "home"}>
       <div className="landing">
-        <img className="hero" src="/celebrate.svg" alt="" />
+        <div className="intro">
+          <img className="hero" src="/celebrate.svg" alt="" />
+          {!code && (
+            <>
+              <h1>Live quizzes for everyone</h1>
+              <p>
+                Host a free quiz for your class, team or game night. Play on any
+                phone, no account needed.
+              </p>
+            </>
+          )}
+        </div>
         <div className="entry">
           {code ? (
             <>
@@ -75,7 +90,7 @@ function Home({ code }: { code?: string }) {
               </p>
             </>
           ) : (
-            <h1>Join a quiz</h1>
+            <h2>Join a quiz</h2>
           )}
           <form
             onSubmit={(e) => {
@@ -161,7 +176,90 @@ function Home({ code }: { code?: string }) {
           </div>
         </details>
       )}
+      {!code && (
+        <ul className="features">
+          <li>
+            <Users /> Up to 100 players
+          </li>
+          <li>
+            <FileUp /> Import quiz questions
+          </li>
+          <li>
+            <Trophy /> Live leaderboards
+          </li>
+        </ul>
+      )}
     </main>
+  );
+}
+function Plans() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button
+        className="tryPro"
+        aria-haspopup="dialog"
+        onClick={() => dialog.current?.showModal()}
+      >
+        <Crown size={20} /> Try Pro
+      </button>
+      <dialog className="plans" ref={dialog} aria-labelledby="plans-title">
+        <div className="row spread">
+          <h2 id="plans-title">GoQuiz plans</h2>
+          <button
+            className="icon"
+            aria-label="Close plans"
+            onClick={() => dialog.current?.close()}
+          >
+            <X />
+          </button>
+        </div>
+        <div className="comparison">
+          <section>
+            <h3>Free</h3>
+            <p>Available now</p>
+            <ul>
+              <li>
+                <Check /> Up to 100 players per room
+              </li>
+              <li>
+                <Check /> Create or import quizzes
+              </li>
+              <li>
+                <Check /> Timers and live leaderboards
+              </li>
+              <li>
+                <Check /> Download quiz results
+              </li>
+            </ul>
+            <button className="primary" onClick={() => dialog.current?.close()}>
+              Continue for free
+            </button>
+          </section>
+          <section className="proPlan">
+            <h3>
+              <Crown /> Pro
+            </h3>
+            <p>Planned benefits</p>
+            <ul>
+              <li>
+                <Check /> Everything in Free
+              </li>
+              <li>
+                <Check /> Larger quiz rooms
+              </li>
+              <li>
+                <Check /> Custom logos and colours
+              </li>
+              <li>
+                <Check /> Shared team quiz library
+              </li>
+            </ul>
+            <strong>Coming soon</strong>
+          </section>
+        </div>
+      </dialog>
+    </>
   );
 }
 function App() {
@@ -208,10 +306,15 @@ function App() {
             <span>Large text</span>
             {large && <Check />}
           </button>
-          <button className="plain" onClick={() => help.current?.showModal()}>
+          <button
+            aria-label="Help"
+            className="plain"
+            onClick={() => help.current?.showModal()}
+          >
             <CircleHelp />
-            Help
+            <span>Help</span>
           </button>
+          <Plans />
         </div>
       </header>
       <dialog ref={help} aria-labelledby="help-title">
