@@ -177,38 +177,36 @@ export class QuizRoom extends DurableObject<Env> {
       headers: { "Sec-WebSocket-Protocol": "goquiz" },
     });
   }
-  // A correct answer can round to zero when the host sets a zero minimum.
-  correctAnswers(p: Player, count: number) {
-    return Array.from(
-      { length: count },
-      (_, i) => p.choices[i] === this.quiz!.questions[i].key,
+  // Keep original question indices for results, even when a trial is in the middle.
+  scoredIndices() {
+    const g = this.game!;
+    return this.quiz!.questions.slice(0, g.covered ?? g.index + 1).flatMap(
+      (q, i) => (q.key === "all" ? [] : [i]),
     );
   }
   standings(details = false): Standing[] {
     const g = this.game!,
-      count = g.covered ?? g.index + 1;
+      scored = this.scoredIndices();
     const players = list(g).sort((a, b) => b.score - a.score);
     return players.map((p) => {
       const rank = 1 + players.findIndex((x) => x.score === p.score);
       // Old rooms may have submissions from before timing was recorded.
       const timed =
         details &&
-        p.choices
-          .slice(0, count)
-          .every((answer, i) => answer == null || p.times?.[i] != null);
+        scored.every((i) => p.choices[i] == null || p.times?.[i] != null);
       return {
         name: p.name,
         phone: details ? p.phone : undefined,
         elapsedMs: timed
-          ? p.times?.slice(0, count).reduce((sum, ms) => sum + (ms ?? 0), 0)
+          ? scored.reduce((sum, i) => sum + (p.times?.[i] ?? 0), 0)
           : undefined,
         score: p.score,
         rank,
-        correct: this.correctAnswers(p, count).filter(Boolean).length,
+        correct: scored.filter(
+          (i) => p.choices[i] === this.quiz!.questions[i].key,
+        ).length,
         change: p.previous ? p.previous - rank : 0,
-        results: details
-          ? Array.from({ length: count }, (_, i) => p.gains[i] ?? 0)
-          : undefined,
+        results: details ? scored.map((i) => p.gains[i] ?? 0) : undefined,
       };
     });
   }
@@ -243,6 +241,7 @@ export class QuizRoom extends DurableObject<Env> {
       if (host) {
         if (covered < quiz.questions.length)
           v.quizTotal = quiz.questions.length;
+        v.scoredQuestions = this.scoredIndices().map((i) => i + 1);
         v.board = this.standings(true);
       }
       return v;
@@ -256,9 +255,14 @@ export class QuizRoom extends DurableObject<Env> {
         choice: p.choices[g.index],
       });
     if (q && (show || g.phase === "question"))
-      v.question = { text: q.text, options: q.options, seconds: q.seconds };
+      v.question = {
+        text: q.text,
+        options: q.options,
+        seconds: q.seconds,
+        trial: q.key === "all",
+      };
     if (show) {
-      v.key = q.key;
+      if (q.key !== "all") v.key = q.key;
       v.note = q.note;
       v.points = p?.gains[g.index] ?? 0;
       v.counts = q.options.map(

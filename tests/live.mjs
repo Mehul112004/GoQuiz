@@ -28,8 +28,8 @@ const { code, token, expires } = await post("", {
 assert(Math.abs(expires - Date.now() - 48 * 3600000) < 10000);
 const path = "/" + code;
 const sockets = [];
-async function connect(token) {
-  const ws = new WebSocket(base.replace("http", "ws") + path + "/live", [
+async function connect(token, roomPath = path) {
+  const ws = new WebSocket(base.replace("http", "ws") + roomPath + "/live", [
     "goquiz",
     token,
   ]);
@@ -243,6 +243,62 @@ try {
   console.log(
     "Private results, mid-session end, rematch, lock and removal passed",
   );
+  const question = {
+    text: "Pick one",
+    options: ["A", "B"],
+    seconds: 20,
+    note: "",
+  };
+  const trialRoom = await post("", {
+    title: "Warm-up",
+    settings: { minPoints: 10, maxPoints: 10 },
+    questions: [
+      { ...question, key: "all" },
+      { ...question, key: 1 },
+    ],
+  });
+  const trialPath = "/" + trialRoom.code;
+  const leader = await connect(trialRoom.token, trialPath);
+  const guests = await Promise.all(
+    ["One", "Two"].map(async (name) =>
+      connect((await post(trialPath + "/join", { name })).token, trialPath),
+    ),
+  );
+  await leader.until((v) => v.count === 2);
+  leader.send("next");
+  for (const [choice, guest] of guests.entries()) {
+    const view = await guest.until((v) => v.phase === "question");
+    assert(view.question.trial);
+    guest.send("answer", { choice });
+  }
+  await leader.until((v) => v.answered === 2);
+  leader.send("next");
+  for (const guest of guests) {
+    const view = await guest.until((v) => v.phase === "reveal");
+    assert(view.question.trial);
+    assert.deepEqual(view.counts, [1, 1]);
+    assert.equal(view.points, 0);
+    assert.equal(view.score, 0);
+  }
+  await leader.until((v) => v.phase === "reveal");
+  leader.send("next");
+  await guests[0].until((v) => v.index === 1);
+  guests[0].send("answer", { choice: 1 });
+  await leader.until((v) => v.index === 1 && v.answered === 1);
+  leader.send("next");
+  await leader.until((v) => v.phase === "reveal" && v.index === 1);
+  leader.send("next");
+  const final = await leader.until((v) => v.phase === "final");
+  assert.deepEqual(final.scoredQuestions, [2]);
+  assert.deepEqual(
+    final.board.map((p) => [p.score, p.correct, p.results]),
+    [
+      [10, 1, [10]],
+      [0, 0, [0]],
+    ],
+  );
+  assert.equal(final.board[1].elapsedMs, 0);
+  console.log("Trial excluded from scoring, accuracy and time");
 } finally {
   for (const ws of sockets) ws.terminate();
 }

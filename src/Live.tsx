@@ -104,7 +104,7 @@ function Standings({ v }: { v: View }) {
                     <>
                       <td>
                         <span className="mobileLabel">Correct</span>
-                        {p.correct} / {v.total}
+                        {p.correct} / {v.scoredQuestions?.length ?? v.total}
                       </td>
                       <td>
                         <span className="mobileLabel">Time taken</span>
@@ -130,6 +130,8 @@ function Standings({ v }: { v: View }) {
 
 function HostResults({ v }: { v: View }) {
   const [open, setOpen] = useState(false);
+  const scored =
+    v.scoredQuestions ?? Array.from({ length: v.total }, (_, i) => i + 1);
   return (
     <>
       <button
@@ -149,7 +151,9 @@ function HostResults({ v }: { v: View }) {
       >
         <p className="hint">
           Time taken is the total time spent on submitted answers. Skipped
-          questions add no time.
+          questions add no time.{" "}
+          {scored.length < v.total &&
+            "Trial questions are excluded from results."}
         </p>
         {open && <Standings v={v} />}
       </section>
@@ -164,10 +168,7 @@ function HostResults({ v }: { v: View }) {
               "Correct",
               "Total questions",
               "Time taken (seconds)",
-              ...Array.from(
-                { length: v.total },
-                (_, i) => "Question " + (i + 1),
-              ),
+              ...scored.map((n) => "Question " + n),
             ],
             ...v.board!.map((p) => [
               p.rank,
@@ -175,9 +176,9 @@ function HostResults({ v }: { v: View }) {
               p.phone ?? "",
               p.score,
               p.correct,
-              v.total,
+              scored.length,
               p.elapsedMs == null ? "" : p.elapsedMs / 1000,
-              ...Array.from({ length: v.total }, (_, i) => p.results?.[i] ?? 0),
+              ...scored.map((_, i) => p.results?.[i] ?? 0),
             ]),
           ])
         }
@@ -516,19 +517,30 @@ function Room({ ticket: t }: { ticket: Ticket }) {
       )}
       {q && (
         <>
-          {reveal && (
+          {q.trial ? (
             <div className="notice" role="status">
-              {host
-                ? "Correct answer"
-                : v.waiting
-                  ? "You joined this round"
-                  : v.choice == null
-                    ? "No answer recorded"
-                    : v.choice === v.key
-                      ? "Correct! +" + v.points + " points"
-                      : "Incorrect. The correct answer is"}{" "}
-              · {letters[v.key!]} · {q.options[v.key!]}
+              {reveal && !host && !v.waiting
+                ? v.choice == null
+                  ? "No answer recorded. "
+                  : "Correct! "
+                : "Trial question · "}
+              All answers are correct. No points awarded.
             </div>
+          ) : (
+            reveal && (
+              <div className="notice" role="status">
+                {host
+                  ? "Correct answer"
+                  : v.waiting
+                    ? "You joined this round"
+                    : v.choice == null
+                      ? "No answer recorded"
+                      : v.choice === v.key
+                        ? "Correct! +" + v.points + " points"
+                        : "Incorrect. The correct answer is"}{" "}
+                · {letters[v.key!]} · {q.options[v.key!]}
+              </div>
+            )
           )}
           {v.waiting && !reveal ? (
             <div className="notice">
@@ -538,7 +550,7 @@ function Room({ ticket: t }: { ticket: Ticket }) {
             <div className="answers">
               {q.options.map((opt, i) => {
                 const picked = (answering ? selected : v.choice) === i,
-                  correct = reveal && v.key === i,
+                  correct = reveal && (q.trial || v.key === i),
                   wrong = reveal && picked && !correct;
                 const content = (
                   <>

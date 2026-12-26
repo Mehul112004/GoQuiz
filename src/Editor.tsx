@@ -108,6 +108,16 @@ export default function Editor() {
       el?.focus({ preventScroll: true });
     });
   }
+  function deleteQuestion(i: number) {
+    if (!confirm("Delete this question?")) return;
+    set({
+      ...quiz,
+      questions:
+        qs.length === 1 ? [blank(seconds)] : qs.filter((_, j) => j !== i),
+    });
+    if (editing === i || qs.length === 1) edit(Math.max(0, i - 1));
+    else if (editing > i) edit(editing - 1);
+  }
   function insert(q: Question) {
     const items = [...qs];
     items.splice(editing + 1, 0, q);
@@ -189,7 +199,7 @@ export default function Editor() {
       ...qs.map((q) => [
         q.text,
         ...Array.from(letters, (_, i) => q.options[i] || ""),
-        letters[q.key] || "",
+        q.key === "all" ? "*" : letters[q.key] || "",
         q.seconds,
         q.note,
       ]),
@@ -324,6 +334,9 @@ export default function Editor() {
               Download a spreadsheet template
             </a>
             <p>
+              For a trial question, enter * in the template’s Correct column.
+            </p>
+            <p>
               You can also upload the AhaSlides Excel template. Use two to four
               choices and enter the number of the correct answer. You can leave
               unused rows in place.
@@ -345,6 +358,21 @@ export default function Editor() {
           <h2>
             {qs.length} question{qs.length === 1 ? "" : "s"}
           </h2>
+          <button
+            disabled={qs.length >= maxQuestions}
+            onClick={() => {
+              const trial: Question = {
+                ...blank(seconds),
+                text: "Which fruit would you pick?",
+                options: ["Apple", "Banana", "Mango", "Orange"],
+                key: "all",
+              };
+              set({ ...quiz, questions: empty ? [trial] : [trial, ...qs] });
+              focus(0);
+            }}
+          >
+            <Plus /> Add trial question
+          </button>
           {bad > 0 && !empty && <strong>{bad} to finish</strong>}
           {qs.length > 5 && !bad && (
             <button className="primary" onClick={start}>
@@ -356,23 +384,36 @@ export default function Editor() {
           const problem = issue(q);
           return (
             <article className="card edit" key={i}>
-              <button
-                className="summary"
-                id={"edit" + i}
-                aria-expanded={editing === i}
-                onClick={() => edit(i === editing ? -1 : i)}
-              >
-                <span>
-                  {i + 1}.{" "}
-                  {editing === i ? "Edit question" : q.text || "New question"}
-                </span>
-                {problem ? (
-                  <span className="flag">Incomplete</span>
-                ) : (
-                  <CheckCircle2 aria-label="Ready" />
+              <div className="questionHeader">
+                <button
+                  className="summary"
+                  id={"edit" + i}
+                  aria-expanded={editing === i}
+                  onClick={() => edit(i === editing ? -1 : i)}
+                >
+                  <span>
+                    {i + 1}. {q.key === "all" && "Trial · "}
+                    {editing === i ? "Edit question" : q.text || "New question"}
+                  </span>
+                  {problem ? (
+                    <span className="flag">Incomplete</span>
+                  ) : (
+                    <CheckCircle2 aria-label="Ready" />
+                  )}
+                  <ChevronDown />
+                </button>
+                {editing !== i && (
+                  <button
+                    type="button"
+                    className="icon danger"
+                    aria-label={`Delete question ${i + 1}`}
+                    title="Delete question"
+                    onClick={() => deleteQuestion(i)}
+                  >
+                    <Trash2 />
+                  </button>
                 )}
-                <ChevronDown />
-              </button>
+              </div>
               {editing === i && (
                 <div className="column">
                   <label>
@@ -386,21 +427,39 @@ export default function Editor() {
                   </label>
                   <fieldset className="column">
                     <legend>Answers</legend>
+                    <label className="radio">
+                      <input
+                        type="checkbox"
+                        checked={q.key === "all"}
+                        onChange={(e) =>
+                          change({ key: e.target.checked ? "all" : -1 })
+                        }
+                      />
+                      Trial question
+                    </label>
                     <p className="hint">
-                      Select the circle next to the correct answer.
+                      {q.key === "all"
+                        ? "Every answer is correct. This question is for practice and won’t count toward results."
+                        : "Select the circle next to the correct answer."}
                     </p>
                     {q.options.map((o, j) => (
                       <div className="optionEdit" key={j}>
-                        <label className="radio">
-                          <input
-                            type="radio"
-                            name="answer"
-                            aria-label={"Mark " + letters[j] + " correct"}
-                            checked={q.key === j}
-                            onChange={() => change({ key: j })}
-                          />
-                          {letters[j]}
-                        </label>
+                        {q.key === "all" ? (
+                          <span className="radio">
+                            <CheckCircle2 aria-label="Correct" /> {letters[j]}
+                          </span>
+                        ) : (
+                          <label className="radio">
+                            <input
+                              type="radio"
+                              name="answer"
+                              aria-label={"Mark " + letters[j] + " correct"}
+                              checked={q.key === j}
+                              onChange={() => change({ key: j })}
+                            />
+                            {letters[j]}
+                          </label>
+                        )}
                         <input
                           aria-label={"Answer " + letters[j]}
                           placeholder={"Answer " + letters[j]}
@@ -420,11 +479,13 @@ export default function Editor() {
                             onClick={() =>
                               change({
                                 key:
-                                  q.key === j
-                                    ? -1
-                                    : q.key > j
-                                      ? q.key - 1
-                                      : q.key,
+                                  q.key === "all"
+                                    ? "all"
+                                    : q.key === j
+                                      ? -1
+                                      : q.key > j
+                                        ? q.key - 1
+                                        : q.key,
                                 options: q.options.filter((_, n) => n !== j),
                               })
                             }
@@ -476,18 +537,7 @@ export default function Editor() {
                     </button>
                     <button
                       className="plain danger"
-                      onClick={() => {
-                        if (confirm("Delete this question?")) {
-                          set({
-                            ...quiz,
-                            questions:
-                              qs.length === 1
-                                ? [blank(seconds)]
-                                : qs.filter((_, j) => j !== i),
-                          });
-                          edit(Math.max(0, i - 1));
-                        }
-                      }}
+                      onClick={() => deleteQuestion(i)}
                     >
                       <Trash2 />
                       Delete

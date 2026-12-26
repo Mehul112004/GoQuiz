@@ -1,7 +1,7 @@
 export type Question = {
   text: string;
   options: string[];
-  key: number;
+  key: number | "all";
   seconds: number;
   note: string;
 };
@@ -39,7 +39,8 @@ export type View = {
   name?: string;
   score?: number;
   waiting?: boolean;
-  question?: Omit<Question, "key" | "note">;
+  question?: Omit<Question, "key" | "note"> & { trial?: boolean };
+  scoredQuestions?: number[];
   key?: number;
   note?: string;
   counts?: number[];
@@ -105,7 +106,10 @@ export function issue(q: Question) {
     q.options.length
   )
     return "Make each answer different.";
-  if (!Number.isInteger(q.key) || q.key < 0 || q.key >= q.options.length)
+  if (
+    q.key !== "all" &&
+    (!Number.isInteger(q.key) || q.key < 0 || q.key >= q.options.length)
+  )
     return "Choose one correct answer.";
   if (!Number.isInteger(q.seconds) || q.seconds < 5 || q.seconds > 300)
     return "Set the timer between 5 and 300 seconds.";
@@ -113,7 +117,7 @@ export function issue(q: Question) {
     return "Keep the explanation under 500 characters.";
   return "";
 }
-export const defaultPoints = { minPoints: 900, maxPoints: 1000 };
+export const defaultPoints = { minPoints: 0, maxPoints: 100 };
 export function scoringIssue(settings?: Quiz["settings"]) {
   const { minPoints, maxPoints } = { ...defaultPoints, ...settings };
   if (!Number.isSafeInteger(minPoints) || minPoints < 0)

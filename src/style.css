@@ -454,6 +454,14 @@ pre {
 .edit > .column {
   padding: 0 1.1rem 1rem;
 }
+.questionHeader {
+  display: flex;
+  align-items: center;
+}
+.questionHeader .danger {
+  margin-right: 0.4rem;
+  flex: none;
+}
 .summary {
   scroll-margin-top: 1rem;
   background: none;
@@ -483,6 +491,11 @@ pre {
   min-height: 50px;
   cursor: pointer;
 }
+span.radio {
+  color: var(--green);
+  cursor: default;
+}
+.radio input[type="checkbox"],
 input[type="radio"] {
   width: 1.28rem;
   height: 1.28rem;

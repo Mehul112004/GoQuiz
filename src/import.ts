@@ -108,7 +108,7 @@ export function table(rows: string[][]) {
           seconds: row[seconds] ? Number(row[seconds]) : 20,
         };
         while (q.options.length > 2 && !q.options.at(-1)) q.options.pop();
-        q.key = answer(q, row[key] || "");
+        q.key = row[key]?.trim() === "*" ? "all" : answer(q, row[key] || "");
         return q;
       }),
   );

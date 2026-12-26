@@ -56,9 +56,9 @@ test("Reject missing keys, duplicates, missing questions and invalid timers", ()
   assert.throws(() => table([["Wrong"]]));
 });
 test("Scores and room expiry", () => {
-  assert.equal(points(20000, 20), 1000);
-  assert.equal(points(10000, 20), 950);
-  assert.equal(points(1, 20), 900);
+  assert.equal(points(20000, 20), 100);
+  assert.equal(points(10000, 20), 50);
+  assert.equal(points(1, 20), 0);
   assert.equal(lifetime, 172800000);
 });
 test("Speed bonus uses the quiz range and the fraction of time remaining", () => {
@@ -185,4 +185,15 @@ test("Legacy quiz settings remain readable", () => {
   assert(
     !valid({ ...oldQuiz, settings: [] as unknown as typeof oldQuiz.settings }),
   );
+});
+test("A trial accepts every answer but still requires valid options", () => {
+  const [trial] = table([
+    ["Question", "A", "B", "Correct"],
+    ["Pick one", "Apple", "Pear", "*"],
+  ]);
+  assert.equal(trial.key, "all");
+  assert.equal(issue(trial), "");
+  assert(issue({ ...trial, options: ["Apple", ""] }));
+  assert(issue({ ...trial, key: -1 }));
+  assert(issue({ ...trial, key: 2 }));
 });
