@@ -24,6 +24,8 @@ type Game = {
   expires: number;
   locked: boolean;
   leaderboardHidden?: boolean;
+  showRankings?: boolean;
+  covered?: number;
   index: number;
   end: number;
   players: Record<string, Player>;
@@ -39,13 +41,18 @@ const expired = () =>
 const list = (g: Game) => Object.values(g.players);
 const room = (env: Env, code: string) =>
   env.ROOMS.get(env.ROOMS.idFromName(code));
-const newGame = (host: string, expires: number): Game => ({
+const newGame = (
+  host: string,
+  expires: number,
+  showRankings = false,
+): Game => ({
   host,
   expires,
   phase: "lobby",
   index: -1,
   version: 0,
   locked: false,
+  showRankings,
   end: 0,
   players: {},
 });
@@ -108,7 +115,7 @@ export class QuizRoom extends DurableObject<Env> {
     if (this.game) return null;
     const host = crypto.randomUUID(),
       expires = Date.now() + lifetime;
-    this.game = newGame(host, expires);
+    this.game = newGame(host, expires, !!quiz.settings?.showRankings);
     this.quiz = quiz;
     this.ctx.storage.kv.put("quiz", quiz);
     this.save();
@@ -179,16 +186,21 @@ export class QuizRoom extends DurableObject<Env> {
     });
   }
   standings(details = false): Standing[] {
-    const players = list(this.game!).sort((a, b) => b.score - a.score);
+    const g = this.game!,
+      count = g.covered ?? this.quiz!.questions.length;
+    const players = list(g).sort((a, b) => b.score - a.score);
     return players.map((p) => {
       const rank = 1 + players.findIndex((x) => x.score === p.score);
+      const slice = p.gains.slice(0, count);
       return {
         name: p.name,
         score: p.score,
         rank,
-        correct: p.gains.filter((v) => v > 0).length,
+        correct: slice.filter((v) => v > 0).length,
         change: p.previous ? p.previous - rank : 0,
-        results: details ? p.gains : undefined,
+        results: details
+          ? Array.from({ length: count }, (_, i) => slice[i] ?? 0)
+          : undefined,
       };
     });
   }
@@ -201,15 +213,20 @@ export class QuizRoom extends DurableObject<Env> {
     const all = list(g),
       people = all.filter((x) => x.from <= g.index),
       show = g.phase === "reveal";
+    const covered =
+      g.phase === "final" && g.covered != null
+        ? g.covered
+        : quiz.questions.length;
     const v: View = {
       title: quiz.title,
       host,
-      total: quiz.questions.length,
+      total: covered,
       index: g.index,
       version: g.version,
       expires: g.expires,
       phase: g.phase,
       locked: g.locked,
+      showRankings: !!g.showRankings,
       count: all.length,
       now: Date.now(),
       end: g.end,
@@ -234,10 +251,29 @@ export class QuizRoom extends DurableObject<Env> {
       );
     }
     if (g.phase === "final") {
+      if (covered < quiz.questions.length) v.quizTotal = quiz.questions.length;
       v.leaderboardHidden = !!g.leaderboardHidden;
-      if (p) v.correct = p.gains.filter((value) => value > 0).length;
-      // The host can still export private results without publishing ranks.
-      if (host || !g.leaderboardHidden) v.board = this.standings(host);
+      if (p) {
+        const slice = p.gains.slice(0, covered);
+        v.correct = slice.filter((value) => value > 0).length;
+        v.results = Array.from({ length: covered }, (_, i) =>
+          i < p.from ? -1 : (slice[i] ?? 0),
+        );
+      }
+      // The host keeps full results for CSV export, while players only get top 10 names unless rankings are enabled.
+      if (host) v.board = this.standings(true);
+      else if (!g.leaderboardHidden)
+        v.board = g.showRankings
+          ? this.standings(false)
+          : this.standings(false)
+              .slice(0, 10)
+              .map((s) => ({
+                name: s.name,
+                score: 0,
+                rank: 0,
+                correct: 0,
+                change: 0,
+              }));
     } else if (g.phase === "board") v.board = this.standings();
     return v;
   }
@@ -335,6 +371,14 @@ export class QuizRoom extends DurableObject<Env> {
       this.send(ws, id);
       return;
     }
+    if (m.type === "settings") {
+      if (typeof m.showRankings === "boolean") {
+        g.showRankings = m.showRankings;
+        this.save();
+        this.broadcast();
+      }
+      return;
+    }
     if (m.type === "remove" && g.phase === "lobby") {
       const target = Object.keys(g.players).find(
         (k) => g.players[k].name === m.name,
@@ -357,25 +401,48 @@ export class QuizRoom extends DurableObject<Env> {
           previous: 0,
           from: 0,
         });
+      g.index = -1;
+      g.covered = undefined;
       g.leaderboardHidden = false;
       await this.transition("lobby");
       return;
     }
-    const last = g.index + 1 === this.quiz!.questions.length;
+    if (m.type === "end") {
+      if (g.phase === "reveal" || g.phase === "board") {
+        g.covered = g.index + 1;
+        g.leaderboardHidden = true;
+        await this.transition("final");
+      } else if (g.phase === "question" && g.index > 0) {
+        for (const x of list(g)) {
+          const gain = x.gains[g.index] ?? 0;
+          if (gain) x.score = Math.max(0, x.score - gain);
+          x.choices = x.choices.slice(0, g.index);
+          x.gains = x.gains.slice(0, g.index);
+        }
+        g.covered = g.index;
+        g.index--;
+        g.leaderboardHidden = true;
+        await this.transition("final");
+      }
+      return;
+    }
+    const last = g.index + 1 >= this.quiz!.questions.length;
     if (
       m.type === "showBoard" &&
       (g.phase === "reveal" || (g.phase === "final" && g.leaderboardHidden))
     ) {
+      const isFinal = g.phase === "final" || last;
       g.leaderboardHidden = false;
-      await this.transition(last ? "final" : "board");
+      await this.transition(isFinal ? "final" : "board");
       return;
     }
     if (m.type === "next") {
       if (g.phase === "lobby" && !list(g).length) return;
-      if (g.phase === "lobby" || g.phase === "board")
-        await this.transition("question");
-      else if (g.phase === "question") await this.transition("reveal");
+      if (g.phase === "lobby" || g.phase === "board") {
+        if (!last) await this.transition("question");
+      } else if (g.phase === "question") await this.transition("reveal");
       else if (g.phase === "reveal") {
+        g.covered = last ? this.quiz!.questions.length : undefined;
         g.leaderboardHidden = last;
         await this.transition(last ? "final" : "question");
       }

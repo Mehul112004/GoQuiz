@@ -12,6 +12,7 @@ import {
   X,
   CheckCircle2,
   ChevronDown,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   blank,
@@ -22,7 +23,11 @@ import {
   type Quiz,
 } from "./shared";
 import { load, store, request, openRoom, download } from "./utils";
-const fresh = (): Quiz => ({ title: "", questions: [blank()] });
+const fresh = (): Quiz => ({
+  title: "",
+  questions: [blank()],
+  settings: { showRankings: false },
+});
 const key = "goquiz:draft";
 function readFile(file: File): Promise<Question[]> {
   if (file.size > 5 * 1024 * 1024) throw Error("Choose a file under 5 MB.");
@@ -98,6 +103,7 @@ export default function Editor() {
       if (before.length + items.length > maxQuestions)
         throw Error("This quiz would exceed 60 questions. Try a smaller file.");
       set({
+        ...quiz,
         title: title || f.name.replace(/\.[^.]+$/, "").slice(0, 100),
         questions: before.concat(items),
       });
@@ -239,6 +245,33 @@ export default function Editor() {
               {error}
             </p>
           )}
+        </div>
+        <div className="card settingsCard">
+          <h2 className="settingsTitle">
+            <SlidersHorizontal size={20} /> Quiz settings
+          </h2>
+          <label className="toggleRow">
+            <input
+              type="checkbox"
+              checked={!!quiz.settings?.showRankings}
+              onChange={(e) =>
+                set({
+                  ...quiz,
+                  settings: {
+                    ...quiz.settings,
+                    showRankings: e.target.checked,
+                  },
+                })
+              }
+            />
+            <span>
+              <strong>Show final rankings &amp; podium</strong>
+              <small>
+                Off by default: the final leaderboard only shows the top 10
+                participants without podium, ranks, or scores.
+              </small>
+            </span>
+          </label>
         </div>
         <div className="row spread section">
           <h2>

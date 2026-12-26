@@ -43,3 +43,20 @@ test("Unicode CSV and two-option numeric answers", async () => {
   assert.deepEqual(q.options, ["2", "3"]);
   assert.equal(q.key, 0);
 });
+test("Settings validation", () => {
+  const [q] = word("Question 1. Is this valid?\nA) Yes\nB) No\nAnswer: A");
+  assert(valid({ title: "Quiz", questions: [q] }));
+  assert(
+    valid({ title: "Quiz", questions: [q], settings: { showRankings: false } }),
+  );
+  assert(
+    valid({ title: "Quiz", questions: [q], settings: { showRankings: true } }),
+  );
+  assert(
+    !valid({
+      title: "Quiz",
+      questions: [q],
+      settings: { showRankings: "yes" as unknown as boolean },
+    }),
+  );
+});

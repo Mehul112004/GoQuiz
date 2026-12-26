@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { ShareQuiz } from "./ShareQuiz";
+import { HostSettings } from "./HostSettings";
+import { Confetti } from "./Confetti";
 import { QRCodeSVG } from "qrcode.react";
 import {
   Trophy,
@@ -16,9 +18,11 @@ import {
   X,
   CheckCircle2,
   Medal,
+  Award,
+  Flag,
 } from "lucide-react";
 import { getTicket, api, download, go, type Ticket } from "./utils";
-import { letters, type View } from "./shared";
+import { letters, type Standing, type View } from "./shared";
 function Timer({ end, offset }: { end: number; offset: number }) {
   const [now, tick] = useState(Date.now);
   useEffect(() => {
@@ -32,36 +36,261 @@ function Timer({ end, offset }: { end: number; offset: number }) {
     </strong>
   );
 }
+function FinishSummary({ v }: { v: View }) {
+  const results = v.results ?? [];
+  const played = results.length
+    ? results.filter((r) => r >= 0).length
+    : v.total;
+  const correct = v.correct ?? 0;
+  const pct = played > 0 ? Math.round((correct / played) * 100) : 0;
+  let bestStreak = 0;
+  let streak = 0;
+  for (const r of results) {
+    if (r > 0) {
+      streak++;
+      if (streak > bestStreak) bestStreak = streak;
+    } else if (r === 0) {
+      streak = 0;
+    }
+  }
+  const headline =
+    played > 0 && correct === played
+      ? "Perfect score, " + v.name + "!"
+      : pct >= 70
+        ? "Great job, " + v.name + "!"
+        : correct > 0
+          ? "Well played, " + v.name + "!"
+          : "Thanks for playing, " + v.name + "!";
+  return (
+    <section className="card finishCard" aria-label="Your quiz summary">
+      <div className="finishHero">
+        <div className="finishIcon" aria-hidden="true">
+          <Award size={36} />
+        </div>
+        <h2>{headline}</h2>
+        <p className="hint">
+          {v.title}
+          {v.quizTotal
+            ? " · Ended after " + v.total + " of " + v.quizTotal + " questions"
+            : ""}
+        </p>
+      </div>
+      <div className="finishScoreBox" role="status">
+        <strong className="finishScore">
+          {(v.score ?? 0).toLocaleString()}
+        </strong>
+        <span>
+          points · {correct} of {played} correct
+        </span>
+      </div>
+      <div
+        className="accuracyMeter"
+        role="img"
+        aria-label={"Accuracy " + pct + " percent"}
+      >
+        <div className="accuracyTrack">
+          <div className="accuracyFill" style={{ width: pct + "%" }} />
+        </div>
+        <div className="row spread">
+          <small>{pct}% accuracy</small>
+          {played < v.total && (
+            <small>
+              Played {played} of {v.total} questions
+            </small>
+          )}
+        </div>
+      </div>
+      <div className="finishStats">
+        <div className="finishStat">
+          <small>Correct</small>
+          <strong>
+            {correct} / {played}
+          </strong>
+        </div>
+        <div className="finishStat">
+          <small>Accuracy</small>
+          <strong>{pct}%</strong>
+        </div>
+        {results.length > 0 && (
+          <div className="finishStat">
+            <small>Best streak</small>
+            <strong>{bestStreak}</strong>
+          </div>
+        )}
+      </div>
+      {results.length > 0 && (
+        <div className="finishBreakdown">
+          <small className="breakdownLabel">Question breakdown</small>
+          <div className="breakdownPills">
+            {results.map((pts, i) => (
+              <span
+                key={i}
+                className={
+                  "qPill " + (pts > 0 ? "hit" : pts === 0 ? "miss" : "late")
+                }
+              >
+                <b>Q{i + 1}</b> {pts > 0 ? "+" + pts : pts === 0 ? "0" : "—"}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="notice">
+        Waiting on the host. Stay here if they show the leaderboard or start a
+        rematch.
+      </div>
+    </section>
+  );
+}
+function Podium({
+  rows,
+  mine,
+  total,
+}: {
+  rows: Standing[];
+  mine?: Standing;
+  total: number;
+}) {
+  const top = rows.slice(0, 3);
+  const tiedThird = rows.length > 3 && rows[3].rank === rows[2].rank;
+  return (
+    <section aria-label="Winners podium">
+      <div className="podium">
+        {top.map((p, idx) => {
+          const tier = Math.min(3, p.rank);
+          const isMine = p === mine;
+          return (
+            <div
+              key={p.name}
+              className={
+                "podiumSlot slot" +
+                (idx + 1) +
+                " r" +
+                tier +
+                (isMine ? " isMine" : "")
+              }
+            >
+              <div className="podiumTop">
+                <div className="podiumBadge" aria-hidden="true">
+                  {p.rank === 1 ? (
+                    <Trophy size={26} />
+                  ) : (
+                    <Medal size={p.rank === 2 ? 22 : 20} />
+                  )}
+                </div>
+                <strong className="podiumName">
+                  {p.name}
+                  {isMine && <span className="youTag">You</span>}
+                </strong>
+                <span className="podiumScore">
+                  {p.score.toLocaleString()} pts
+                </span>
+              </div>
+              <div className="podiumStep">
+                <span className="podiumRank">#{p.rank}</span>
+                <small className="podiumAcc">
+                  {p.correct}/{total}
+                </small>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {tiedThird && (
+        <p className="hint center">
+          Multiple players tied for 3rd — see full standings below.
+        </p>
+      )}
+    </section>
+  );
+}
+function TopTen({
+  rows,
+  name,
+  host,
+}: {
+  rows: Standing[];
+  name?: string;
+  host: boolean;
+}) {
+  const top = rows.slice(0, 10);
+  return (
+    <section className="card topTenCard" aria-label="Top 10 participants">
+      <div className="topTenHead">
+        <div className="topTenIcon" aria-hidden="true">
+          <Users size={28} />
+        </div>
+        <h2>Top 10 participants</h2>
+      </div>
+      <div className="topTenGrid" role="list">
+        {top.map((p) => {
+          const isMine = !host && p.name === name;
+          return (
+            <div
+              key={p.name}
+              role="listitem"
+              className={"topTenItem" + (isMine ? " isMine" : "")}
+            >
+              <span>{p.name}</span>
+              {isMine && <span className="youTag">You</span>}
+            </div>
+          );
+        })}
+      </div>
+      {host && (
+        <p className="hint center">
+          Rankings and scores are hidden. Turn on &ldquo;Show final rankings
+          &amp; podium&rdquo; in Settings to display them, or download results
+          below.
+        </p>
+      )}
+    </section>
+  );
+}
 function Board({ v }: { v: View }) {
   const rows = v.board!,
     mine = rows.find((x) => x.name === v.name),
     final = v.phase === "final";
   const [all, show] = useState(false);
+  if (final && !v.showRankings)
+    return <TopTen rows={rows} name={v.name} host={v.host} />;
   const shown = all ? rows : rows.slice(0, 5);
+  const winner = !v.host && final && mine && mine.rank <= 3;
+  const showPodium =
+    final &&
+    rows.length > 0 &&
+    !(rows.length > 3 && rows[3].rank === rows[0].rank);
   return (
     <>
-      {mine && (
-        <div className="notice" role="status">
-          You’re #{mine.rank} of {rows.length} · {mine.score.toLocaleString()}{" "}
-          points · {mine.correct} correct
+      {winner && <Confetti rank={mine.rank} />}
+      {winner ? (
+        <div className={"winnerBanner r" + mine.rank} role="status">
+          <div className="winnerBadge" aria-hidden="true">
+            {mine.rank === 1 ? <Trophy size={30} /> : <Medal size={30} />}
+          </div>
+          <div>
+            <strong>
+              {mine.rank === 1
+                ? "1st Place — You won!"
+                : mine.rank === 2
+                  ? "2nd Place — Podium finish!"
+                  : "3rd Place — Podium finish!"}
+            </strong>
+            <span>
+              {mine.score.toLocaleString()} points · {mine.correct} of {v.total}{" "}
+              correct · #{mine.rank} of {rows.length}
+            </span>
+          </div>
         </div>
+      ) : (
+        mine && (
+          <div className="notice" role="status">
+            {final ? "You finished" : "You’re"} #{mine.rank} of {rows.length} ·{" "}
+            {mine.score.toLocaleString()} points · {mine.correct} correct
+          </div>
+        )
       )}
-      {final && rows.filter((p) => p.rank <= 3).length <= 3 && (
-        <div className="winners">
-          {rows
-            .filter((p) => p.rank <= 3)
-            .slice(0, 3)
-            .map((p) => (
-              <div key={p.name} className={"winner r" + p.rank}>
-                {p.rank === 1 ? <Trophy /> : <Medal />}
-                <b>
-                  #{p.rank} {p.name}
-                </b>
-                <span>{p.score.toLocaleString()} points</span>
-              </div>
-            ))}
-        </div>
-      )}
+      {showPodium && <Podium rows={rows} mine={mine} total={v.total} />}
       <div className="card scores">
         <table>
           <caption className="sr">Player rankings</caption>
@@ -224,6 +453,10 @@ function Room({ ticket: t }: { ticket: Ticket }) {
     v.choice ?? (draft?.version === v.version ? draft.choice : undefined);
   const answering = !host && phase === "question" && !v.waiting;
   const canShowBoard = host && (reveal || (final && v.leaderboardHidden));
+  const canEnd =
+    host &&
+    ((phase === "question" && v.index > 0) ||
+      ((reveal || phase === "board") && !last));
   const title = lobby
     ? v.title
     : phase === "question" || reveal
@@ -270,6 +503,32 @@ function Room({ ticket: t }: { ticket: Ticket }) {
           <Trophy /> Show leaderboard
         </button>
       )}
+      {canEnd && (
+        <button
+          className="wide"
+          disabled={offline}
+          onClick={() => {
+            const covered = phase === "question" ? v.index : v.index + 1;
+            const message =
+              phase === "question"
+                ? "End the quiz now? Question " +
+                  (v.index + 1) +
+                  " has not been revealed yet and will not be counted. Final results will evaluate " +
+                  covered +
+                  " " +
+                  (covered === 1 ? "question" : "questions") +
+                  "."
+                : "End the quiz after " +
+                  covered +
+                  " of " +
+                  v.total +
+                  " questions? Remaining questions will not be counted.";
+            if (confirm(message)) send("end");
+          }}
+        >
+          <Flag /> End quiz
+        </button>
+      )}
     </div>
   );
   return (
@@ -296,17 +555,33 @@ function Room({ ticket: t }: { ticket: Ticket }) {
           </span>
         )}
         {host && (
-          <ShareQuiz
-            url={invite}
-            title={v.title}
-            locked={v.locked}
-            finished={final}
-          />
+          <div className="row hostTools">
+            <HostSettings
+              showRankings={!!v.showRankings}
+              disabled={offline}
+              onToggleRankings={(showRankings) =>
+                send("settings", { showRankings })
+              }
+            />
+            <ShareQuiz
+              url={invite}
+              title={v.title}
+              locked={v.locked}
+              finished={final}
+            />
+          </div>
         )}
       </div>
       <h1 tabIndex={-1} ref={heading}>
         {title}
       </h1>
+      {final &&
+        v.quizTotal &&
+        (host || v.showRankings || v.leaderboardHidden) && (
+          <p className="hint">
+            Ended early · evaluated on {v.total} of {v.quizTotal} questions.
+          </p>
+        )}
       {lobby && host && (
         <>
           <div className="card invite">
@@ -504,16 +779,19 @@ function Room({ ticket: t }: { ticket: Ticket }) {
       {(phase === "board" || final) && (
         <>
           {v.leaderboardHidden ? (
-            <div className="notice" role="status">
-              {host
-                ? "The quiz is finished. Scores are private until you show the leaderboard."
-                : v.score?.toLocaleString() +
-                  " points · " +
-                  v.correct +
-                  " of " +
-                  v.total +
-                  " correct"}
-            </div>
+            host ? (
+              <div className="notice" role="status">
+                {v.quizTotal
+                  ? "The quiz ended after " +
+                    v.total +
+                    " of " +
+                    v.quizTotal +
+                    " questions. Scores are private until you show the leaderboard."
+                  : "The quiz is finished. Scores are private until you show the leaderboard."}
+              </div>
+            ) : (
+              <FinishSummary v={v} />
+            )
           ) : (
             <Board v={v} key={v.version} />
           )}
